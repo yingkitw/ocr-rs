@@ -629,3 +629,99 @@ fn test_super_resolution_integration() {
     assert_ne!(result.reason, UpscaleReason::NotNeeded);
     assert!(result.image.width > img.width);
 }
+
+/// End-to-end `OCRB` bundle recognition: pack the bundled model plus a
+/// dictionary into a bundle file, point `RecognitionConfig::model_path` at
+/// it, and recognize through the engine facade. The bundle's dictionary
+/// replaces the built-in English dictionary (Tesseract `traineddata`
+/// semantics: model + word data in one file).
+#[tokio::test]
+async fn test_engine_recognizes_with_model_bundle() {
+    use ::image::{DynamicImage, GrayImage, Luma};
+    use ocr::api::Ocr;
+    use ocr::core::config::RecognitionEngine;
+    use ocr::recognition::archive::{ArchiveBuilder, KIND_CRNN_MODEL, KIND_DICTIONARY};
+    use ocr::recognition::loader;
+
+    let bundle = ArchiveBuilder::new()
+        .add(KIND_CRNN_MODEL, loader::BUNDLED_MODEL_BYTES.to_vec())
+        .add(
+            KIND_DICTIONARY,
+            b"quick brown fox lazy dog".to_vec(),
+        )
+        .build();
+    let bundle_path = tempfile::NamedTempFile::with_suffix(".bundle").unwrap();
+    std::fs::write(bundle_path.path(), &bundle).unwrap();
+
+    let mut config = OcrConfig::default();
+    config.recognition.engine = RecognitionEngine::LSTM;
+    config.recognition.model_path = Some(bundle_path.path().display().to_string());
+    config.recognition.enable_dictionary_correction = true;
+    config.layout_analysis.enable_layout_analysis = false;
+    config.image_processing.enable_preprocessing = false;
+
+    let ocr = Ocr::with_config(config).expect("ocr with bundle");
+    ocr.initialize().await.expect("init");
+
+    let mut page = GrayImage::from_pixel(160, 40, Luma([255u8]));
+    for y in 10..30 {
+        for x in 10..40 {
+            page.put_pixel(x, y, Luma([0u8]));
+        }
+    }
+    let mut buf = Vec::new();
+    DynamicImage::ImageLuma8(page)
+        .write_to(&mut std::io::Cursor::new(&mut buf), ::image::ImageFormat::Png)
+        .expect("encode png");
+
+    let first = ocr
+        .recognize_text_from_bytes(&buf)
+        .await
+        .expect("recognize with bundle");
+    let second = ocr
+        .recognize_text_from_bytes(&buf)
+        .await
+        .expect("recognize again");
+    // Deterministic: the OnceLock cached the bundle's model, not random
+    // weights (the 2026-09-13 random-model bug produced differing output).
+    assert_eq!(first.text, second.text);
+}
+
+/// A bare `OCR1` model is also accepted by `--model`/`model_path`
+/// (magic-sniffed dispatch, no bundle required).
+#[tokio::test]
+async fn test_engine_accepts_bare_model_via_model_path() {
+    use ::image::{DynamicImage, GrayImage, Luma};
+    use ocr::api::Ocr;
+    use ocr::core::config::RecognitionEngine;
+    use ocr::recognition::loader;
+
+    let model_path = tempfile::NamedTempFile::with_suffix(".bin").unwrap();
+    std::fs::write(model_path.path(), loader::BUNDLED_MODEL_BYTES).unwrap();
+
+    let mut config = OcrConfig::default();
+    config.recognition.engine = RecognitionEngine::LSTM;
+    config.recognition.model_path = Some(model_path.path().display().to_string());
+    config.layout_analysis.enable_layout_analysis = false;
+    config.image_processing.enable_preprocessing = false;
+
+    let ocr = Ocr::with_config(config).expect("ocr with bare model");
+    ocr.initialize().await.expect("init");
+
+    let mut page = GrayImage::from_pixel(160, 40, Luma([255u8]));
+    for y in 10..30 {
+        for x in 10..40 {
+            page.put_pixel(x, y, Luma([0u8]));
+        }
+    }
+    let mut buf = Vec::new();
+    DynamicImage::ImageLuma8(page)
+        .write_to(&mut std::io::Cursor::new(&mut buf), ::image::ImageFormat::Png)
+        .expect("encode png");
+
+    let result = ocr
+        .recognize_text_from_bytes(&buf)
+        .await
+        .expect("recognize with bare model via model_path");
+    let _ = result.text; // bundled weights are not yet trained to read; assert only that the call succeeded
+}

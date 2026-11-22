@@ -78,6 +78,7 @@ pub fn build_config(
     whitelist: Option<&str>,
     dict_opts: &DictOpts,
     threshold_method: &str,
+    model: Option<&str>,
 ) -> anyhow::Result<ocr::core::config::OcrConfig> {
     use ocr::core::config::{BinarizationMethod, OcrConfig, PageSegMode};
 
@@ -124,6 +125,12 @@ pub fn build_config(
             anyhow::bail!("user patterns file not found: {path}");
         }
         config.recognition.user_patterns_file = Some(path.clone());
+    }
+    if let Some(path) = model {
+        if !std::path::Path::new(path).exists() {
+            anyhow::bail!("model file not found: {path}");
+        }
+        config.recognition.model_path = Some(path.to_string());
     }
     config.recognition.parameters.insert("dpi".to_string(), dpi.to_string());
     config.image_processing.enable_preprocessing = preprocess;

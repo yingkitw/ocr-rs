@@ -33,6 +33,7 @@ async fn main() -> Result<()> {
             osd,
             dpi,
             threshold_method,
+            model,
         } => {
             handle_extract(
                 image_path,
@@ -52,6 +53,7 @@ async fn main() -> Result<()> {
                 user_words,
                 user_patterns,
                 &threshold_method,
+                model.map(|p| p.to_string_lossy().into_owned()),
             )
             .await?;
         }
@@ -65,6 +67,7 @@ async fn main() -> Result<()> {
             dict_correct,
             device,
             threshold_method,
+            model,
         } => {
             handle_batch(
                 input_dir,
@@ -76,6 +79,7 @@ async fn main() -> Result<()> {
                 dict_correct,
                 device.as_str(),
                 &threshold_method,
+                model.map(|p| p.to_string_lossy().into_owned()),
             )
             .await?;
         }

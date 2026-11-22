@@ -132,6 +132,7 @@ The crate ships **two recognition engines** selectable via `--engine {pattern,ls
 
 Supporting modules:
 
+- `archive.rs` — `OCRB` multi-component archive (Tesseract `traineddata` parity): offset-table container bundling a CRNN model + optional dictionary; `--model` accepts both `OCR1` and `OCRB`
 - `model_format.rs` — `OCR1` binary format (magic + version 1) for model bundles and checkpoints
 - `loader.rs` — loads the bundled `models/crnn-en.bin` (3.07 MB, embedded via `include_bytes!`) on first recognition (cached in `OcrEngine` via `OnceLock<CrnnModel>`), plus checkpoint I/O
 - `confidence.rs` — `ConfidenceCalibrator` (temperature-scaled CTC softmax → per-char/word scores)

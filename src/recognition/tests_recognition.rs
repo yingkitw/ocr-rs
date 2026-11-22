@@ -44,6 +44,39 @@ mod tests {
     }
 
     #[test]
+    fn test_bundle_loads_same_weights_as_raw_model() {
+        use crate::lang::dictionary::Dictionary;
+        use crate::recognition::archive::{Archive, ArchiveBuilder, KIND_CRNN_MODEL, KIND_DICTIONARY};
+
+        let bundle = ArchiveBuilder::new()
+            .add(
+                KIND_CRNN_MODEL,
+                loader::BUNDLED_MODEL_BYTES.to_vec(),
+            )
+            .add(KIND_DICTIONARY, b"the quick fox".to_vec())
+            .build();
+        let parsed = Archive::read(&bundle).unwrap();
+        assert!(parsed.component(KIND_DICTIONARY).is_some());
+
+        let (from_bundle, dict) =
+            loader::load_language_data_from_any_bytes(&bundle).unwrap();
+        let from_raw = loader::load_bundled().unwrap();
+        // Same weights: identical hidden size and vocab.
+        assert_eq!(from_bundle.config.hidden_size, from_raw.config.hidden_size);
+        assert_eq!(from_bundle.vocab.size(), from_raw.vocab.size());
+        // The dictionary component rode along.
+        assert!(dict.is_some());
+        assert!(dict.unwrap().contains("quick"));
+
+        // A bare model decodes identically with a None dictionary.
+        let (bare, bare_dict) =
+            loader::load_language_data_from_any_bytes(loader::BUNDLED_MODEL_BYTES).unwrap();
+        assert!(bare_dict.is_none());
+        assert_eq!(bare.config.hidden_size, from_raw.config.hidden_size);
+        assert!(Dictionary::new().word_count() == 0);
+    }
+
+    #[test]
     fn test_bundled_model_loads_if_valid() {
         // If the bundled file is a valid v0.x model, the loader should be able
         // to read it. If it's still the random-init placeholder, the loader

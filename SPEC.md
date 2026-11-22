@@ -4,7 +4,7 @@
 
 This spec defines concrete, testable milestones. Each phase must compile, pass tests, and demonstrate measurable improvement over the previous phase.
 
-**Current status: All five phases implemented and tested; Phase 3.5 (WebOCR template engine, Latin + CJK union) added 2026-10-18. 522 tests passing, 90 ignored, zero known failures.**
+**Current status: All five phases implemented and tested; Phase 3.5 (WebOCR template engine, Latin + CJK union) added 2026-10-18. 536 tests passing, 90 ignored, zero known failures.**
 
 ---
 
@@ -13,7 +13,7 @@ This spec defines concrete, testable milestones. Each phase must compile, pass t
 **Goal:** End-to-end pipeline that compiles and passes tests.
 
 ### Acceptance Criteria
-- [x] `cargo test` passes with zero unexpected failures (522 tests passing)
+- [x] `cargo test` passes with zero unexpected failures (536 tests passing)
 - [x] `cargo build --release` produces a working binary
 - [x] `ocr extract test-image.png` produces text output
 - [x] All output formats render without panic
@@ -23,8 +23,8 @@ This spec defines concrete, testable milestones. Each phase must compile, pass t
 
 | Command | Description | Required Args | Optional Flags |
 |---------|-------------|---------------|--------------|
-| `extract` | Recognize text from an image (or `-` for stdin). Multi-page TIFF produces page-separated output. | `IMAGE_PATH` | `-o, --output`, `-l, --lang`, `--preprocess`, `-f, --format`, `--psm`, `--whitelist`, `--blacklist`, `--user-words`, `--user-patterns`, `--confidence`, `--engine`, `--dict-correct`, `--device`, `--osd`, `--dpi` |
-| `batch` | Process a directory of images (prints `[n/total] % ETA` progress) | `-i, --input-dir`, `-o, --output-dir` | `-l, --lang`, `--confidence`, `--engine`, `--dict-correct`, `--max-concurrent`, `--device`, `--threshold-method` |
+| `extract` | Recognize text from an image (or `-` for stdin). Multi-page TIFF produces page-separated output. | `IMAGE_PATH` | `-o, --output`, `-l, --lang`, `--preprocess`, `-f, --format`, `--psm`, `--whitelist`, `--blacklist`, `--user-words`, `--user-patterns`, `--confidence`, `--engine`, `--dict-correct`, `--device`, `--osd`, `--dpi`, `--threshold-method`, `--model` |
+| `batch` | Process a directory of images (prints `[n/total] % ETA` progress) | `-i, --input-dir`, `-o, --output-dir` | `-l, --lang`, `--confidence`, `--engine`, `--dict-correct`, `--max-concurrent`, `--device`, `--threshold-method`, `--model` |
 | `layout` | Analyze page layout | `IMAGE_PATH` | `-o, --output` |
 | `list-languages` | Print supported language codes | — | — |
 | `check` | Verify system requirements | — | — |
@@ -52,6 +52,7 @@ This spec defines concrete, testable milestones. Each phase must compile, pass t
 | `--osd` | false | Enable orientation & script detection |
 | `--dpi` | `300` | Input image resolution in DPI (affects super-resolution and layout heuristics) |
 | `--threshold-method` | `otsu` | Page binarization method for layout analysis (Tesseract `thresholding_method`): `0`–`3` or symbolic names — `otsu` (0), `leptonica` (1), `sauvola` (2), `niblack` (3). Sauvola/Niblack hold up better on uneven backgrounds and degraded scans; the CRNN path itself stays grayscale. |
+| `--model` | bundled `models/crnn-en.bin` | Recognition model override. Accepts a raw `OCR1` model file **or** an `OCRB` multi-component bundle (Tesseract `traineddata`-style container, see `src/recognition/archive.rs`) whose CRNN component is loaded; if the bundle carries a `Dictionary` component it replaces the built-in language dictionary for `--dict-correct`. |
 | `--whitelist` | none | Restrict recognition to these characters only (Tesseract `tessedit_char_whitelist`), e.g. `--whitelist 0123456789` |
 | `--blacklist` | none | Reject these characters from the output (Tesseract `tessedit_char_blacklist`), e.g. `--blacklist "|~"` |
 | `--user-words` | none | Word-list file merged into the language dictionary (Tesseract `user_words_file`): one word per line; reaches dictionary correction, rescorer bonus and word-acceptance gates |

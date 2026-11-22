@@ -26,8 +26,13 @@ pub struct OcrEngine {
     metadata: EngineMetadata,
     /// Compute backend for neural network operations
     compute_backend: Option<Box<dyn crate::compute::ComputeBackend>>,
-    /// Lazily-loaded bundled CRNN model (loaded once on first recognition)
-    model: std::sync::OnceLock<crate::recognition::crnn::CrnnModel>,
+    /// Lazily-loaded CRNN model plus its optional bundle dictionary
+    /// (`Some` only when `model_path` points at an `OCRB` bundle with a
+    /// dictionary component; loaded once on first recognition)
+    model: std::sync::OnceLock<(
+        crate::recognition::crnn::CrnnModel,
+        Option<crate::lang::dictionary::Dictionary>,
+    )>,
     /// Lazily-built WebOCR Latin template library (`None` = build attempted
     /// and failed — logged once, then every template request errors).
     template: std::sync::OnceLock<Option<crate::webocr::TemplateOcr>>,
@@ -1111,8 +1116,20 @@ impl OcrEngine {
     /// files: `user_words_file` merges into the dictionary itself (so it
     /// reaches the rescorer, in-beam steering and `correct()`), while
     /// `user_patterns_file` feeds the `is_word_valid` acceptance gates.
-    fn build_dictionary(&self, lang: &str) -> crate::lang::dictionary::DictionaryHandler {
-        let mut handler = crate::lang::dictionary::DictionaryHandler::new_for_language(lang);
+    fn build_dictionary(
+        &self,
+        lang: &str,
+        bundle_dict: Option<crate::lang::dictionary::Dictionary>,
+    ) -> crate::lang::dictionary::DictionaryHandler {
+        // A bundle dictionary (from an `OCRB` model archive) is the language
+        // data itself — it replaces the built-in dictionary as the base;
+        // user words/patterns still merge on top.
+        let mut handler = match bundle_dict {
+            Some(dict) => {
+                crate::lang::dictionary::DictionaryHandler::with_dictionary(dict)
+            }
+            None => crate::lang::dictionary::DictionaryHandler::new_for_language(lang),
+        };
         if let Some(ref path) = self.config.recognition.user_words_file {
             if let Err(e) = handler.load_from_file(path) {
                 tracing::warn!(path = %path, error = %e, "failed to load user words file");
@@ -1133,21 +1150,35 @@ impl OcrEngine {
     ) -> Result<RecognitionResult> {
         use crate::lang::load_english_ngram_model;
 
-        // Load the bundled trained model once and cache it for subsequent calls.
-        // Falls back to a fresh model only if the bundled weights can't be loaded.
-        let model = self.model.get_or_init(|| {
-            crate::recognition::loader::load_bundled()
-                .unwrap_or_else(|e| {
-                    tracing::warn!("Failed to load bundled model ({}); using random init", e);
-                    crate::recognition::crnn::CrnnModel::new(
-                        crate::recognition::crnn::CrnnConfig::default(),
-                    )
-                })
+        // Resolve the model source once: `--model` points at either a raw
+        // `OCR1` model or an `OCRB` bundle (Tesseract `traineddata`-style,
+        // which may also carry a dictionary component). Falls back to the
+        // bundled weights when absent or unloadable.
+        let (model, bundle_dict) = self.model.get_or_init(|| {
+            if let Some(ref path) = self.config.recognition.model_path {
+                match crate::recognition::loader::load_language_data_from_any_path(
+                    std::path::Path::new(path),
+                ) {
+                    Ok(data) => return data,
+                    Err(e) => tracing::warn!(
+                        path = %path,
+                        error = %e,
+                        "failed to load model_path; using bundled weights"
+                    ),
+                }
+            }
+            let model = crate::recognition::loader::load_bundled().unwrap_or_else(|e| {
+                tracing::warn!("Failed to load bundled model ({}); using random init", e);
+                crate::recognition::crnn::CrnnModel::new(
+                    crate::recognition::crnn::CrnnConfig::default(),
+                )
+            });
+            (model, None)
         });
 
         let recognition_lang = self.recognition_language_hint(image);
         let dict_handler = if self.config.recognition.enable_dictionary_correction {
-            Some(self.build_dictionary(&recognition_lang))
+            Some(self.build_dictionary(&recognition_lang, bundle_dict.clone()))
         } else {
             None
         };
@@ -1302,7 +1333,9 @@ impl OcrEngine {
         }
 
         let dict = if enable_dict_correction {
-            Some(self.build_dictionary(&resolved_lang))
+            // The template engine never loads a model bundle, so there is
+            // no bundle dictionary to substitute here.
+            Some(self.build_dictionary(&resolved_lang, None))
         } else {
             None
         };
@@ -1559,7 +1592,7 @@ impl OcrEngine {
                 "en" | "de" | "fr" | "es" | "it" | "pt" | "nl" | "auto"
             ) || Script::detect(&text_result.text) == Script::Latin;
             if latin {
-                let fallback_dict = self.build_dictionary("en");
+                let fallback_dict = self.build_dictionary("en", None);
                 let handler = dict.as_ref().unwrap_or(&fallback_dict);
                 text_result.text =
                     crate::lang::confusion_correct::correct_latin(&text_result.text, handler);

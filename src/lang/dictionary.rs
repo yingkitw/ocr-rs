@@ -3,6 +3,7 @@
 use std::collections::HashSet;
 
 /// Dictionary for word validation and spelling correction
+#[derive(Clone)]
 pub struct Dictionary {
     words: HashSet<String>,
     max_edit_distance: usize,

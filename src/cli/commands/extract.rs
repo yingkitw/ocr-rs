@@ -27,6 +27,7 @@ pub async fn handle_extract(
     user_words: Option<String>,
     user_patterns: Option<String>,
     threshold_method: &str,
+    model: Option<String>,
 ) -> Result<()> {
     info!(
         "Starting OCR extraction for: {:?} (psm={}, format={}, engine={}, dpi={}, threshold={})",
@@ -51,6 +52,7 @@ pub async fn handle_extract(
         whitelist.as_deref(),
         &dict_opts,
         threshold_method,
+        model.as_deref(),
     )?;
     let ocr = Ocr::with_config(config)?;
     ocr.initialize().await.map_err(|e| anyhow!("{}", e))?;

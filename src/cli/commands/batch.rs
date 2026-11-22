@@ -21,6 +21,7 @@ pub async fn handle_batch(
     dict_correct: bool,
     device: &str,
     threshold_method: &str,
+    model: Option<String>,
 ) -> Result<()> {
     let max_concurrent = max_concurrent.max(1);
     info!(
@@ -43,6 +44,7 @@ pub async fn handle_batch(
         None,
         &super::helpers::DictOpts::default(),
         threshold_method,
+        model.as_deref(),
     )?;
     let ocr = Ocr::with_config(config)?;
     ocr.initialize()

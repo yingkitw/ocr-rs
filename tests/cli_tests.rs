@@ -623,3 +623,40 @@ fn test_cli_user_words_missing_file_errors() {
         .failure()
         .stderr(predicates::str::contains("user words file not found"));
 }
+
+#[test]
+fn test_cli_model_flag_with_bundle() {
+    use ocr::recognition::archive::{ArchiveBuilder, KIND_CRNN_MODEL, KIND_DICTIONARY};
+    use ocr::recognition::loader;
+
+    let img = create_test_image_with_rectangles();
+    let bundle_path = tempfile::NamedTempFile::with_suffix(".bundle").unwrap();
+    let bundle = ArchiveBuilder::new()
+        .add(KIND_CRNN_MODEL, loader::BUNDLED_MODEL_BYTES.to_vec())
+        .add(KIND_DICTIONARY, b"quick brown fox".to_vec())
+        .build();
+    std::fs::write(bundle_path.path(), &bundle).unwrap();
+
+    let mut cmd = Command::cargo_bin("ocr").unwrap();
+    cmd.arg("extract")
+        .arg(img.path())
+        .arg("--engine")
+        .arg("lstm")
+        .arg("--dict-correct")
+        .arg("--model")
+        .arg(bundle_path.path());
+    cmd.assert().success();
+}
+
+#[test]
+fn test_cli_model_flag_rejects_missing_file() {
+    let img = create_test_image_with_rectangles();
+    let mut cmd = Command::cargo_bin("ocr").unwrap();
+    cmd.arg("extract")
+        .arg(img.path())
+        .arg("--model")
+        .arg("/nonexistent/ocr/model.bundle");
+    cmd.assert()
+        .failure()
+        .stderr(predicates::str::contains("model file not found"));
+}

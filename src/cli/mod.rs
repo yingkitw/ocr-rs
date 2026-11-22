@@ -94,6 +94,12 @@ pub enum Commands {
         /// niblack). Sauvola/Niblack hold up better on uneven backgrounds.
         #[arg(long, default_value = "otsu")]
         threshold_method: String,
+
+        /// Recognition model: an OCR1 model file or an OCRB bundle
+        /// (Tesseract traineddata-style: model + optional dictionary in one
+        /// file). Overrides the bundled model.
+        #[arg(long, value_name = "FILE")]
+        model: Option<PathBuf>,
     },
 
     /// Batch process multiple images from a directory
@@ -135,6 +141,12 @@ pub enum Commands {
         /// niblack)
         #[arg(long, default_value = "otsu")]
         threshold_method: String,
+
+        /// Recognition model: an OCR1 model file or an OCRB bundle
+        /// (Tesseract traineddata-style: model + optional dictionary in one
+        /// file). Overrides the bundled model.
+        #[arg(long, value_name = "FILE")]
+        model: Option<PathBuf>,
     },
 
     /// Analyze image layout

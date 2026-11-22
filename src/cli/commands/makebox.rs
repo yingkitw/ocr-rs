@@ -32,6 +32,7 @@ pub async fn handle_makebox(
         None,
         &super::helpers::DictOpts::default(),
         "otsu",
+        None,
     )?;
 
     let ocr = Ocr::with_config(config)?;
