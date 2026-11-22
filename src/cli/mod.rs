@@ -237,6 +237,18 @@ pub enum Commands {
         preprocess: bool,
     },
 
+    /// Detect and decode QR codes in an image
+    #[cfg(feature = "barcode")]
+    Qr {
+        /// Path to the image file
+        #[arg(value_name = "IMAGE_PATH")]
+        image_path: PathBuf,
+
+        /// Output file for the QR report JSON (optional, prints to stdout if not specified)
+        #[arg(short, long, value_name = "FILE")]
+        output: Option<PathBuf>,
+    },
+
     /// Start HTTP API server for OCR
     #[cfg(feature = "web-api")]
     Serve {

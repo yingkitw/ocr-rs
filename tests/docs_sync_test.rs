@@ -169,6 +169,7 @@ fn test_no_phantom_cli_subcommands() {
         "benchmark",
         "makebox",
         "serve",
+        "qr",
     ];
     for doc in DOC_FILES {
         let text = read_doc(doc);

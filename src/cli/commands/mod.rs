@@ -6,6 +6,8 @@ pub mod info;
 pub mod layout;
 pub mod list_languages;
 pub mod makebox;
+#[cfg(feature = "barcode")]
+pub mod qr;
 pub mod train;
 pub mod validate;
 
@@ -19,5 +21,7 @@ pub use info::*;
 pub use layout::*;
 pub use list_languages::*;
 pub use makebox::*;
+#[cfg(feature = "barcode")]
+pub use qr::*;
 pub use train::*;
 pub use validate::*;

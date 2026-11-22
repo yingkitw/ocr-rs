@@ -121,6 +121,10 @@ async fn main() -> Result<()> {
         } => {
             handle_makebox(image_path, output, &lang, &engine, preprocess).await?;
         }
+        #[cfg(feature = "barcode")]
+        Commands::Qr { image_path, output } => {
+            handle_qr(image_path, output).await?;
+        }
         #[cfg(feature = "web-api")]
         Commands::Serve {
             host,

@@ -71,6 +71,7 @@ Shared data structures and the central engine:
 | `recognition.rs` | `RecognitionResult`, `CharacterRecognition`, `WordRecognition`, `LineRecognition` |
 | `layout_text.rs` | `reassemble_plain_text` — geometry-aware plain-text assembly (paragraph gaps, indent, wide intra-line spaces) |
 | `text.rs` | `TextResult` — final unified output with confidence, bounding boxes, lines, words |
+| `qr.rs` | QR detection (feature `barcode`): `detect(gray, w, h)` → decoded payload + version/ecc/mask metadata + `BoundingBox` via `rqrr`; raw-greyscale input, adaptive binarization inside `rqrr`, silent skip of undecodable grids |
 
 ### WebOCR Template Engine (`src/webocr/`)
 A self-contained Rust port of the sibling `../webocr` template-matching engine. Mirrors WebOCR's module layout 1:1 so the two codebases stay cross-referenceable. Picked via `--engine template` (alongside the CRNN path). No ML model — templates are built at first recognition from platform fonts via rusttype.

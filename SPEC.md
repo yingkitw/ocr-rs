@@ -4,7 +4,7 @@
 
 This spec defines concrete, testable milestones. Each phase must compile, pass tests, and demonstrate measurable improvement over the previous phase.
 
-**Current status: All five phases implemented and tested; Phase 3.5 (WebOCR template engine, Latin + CJK union) added 2026-10-18. 536 tests passing, 90 ignored, zero known failures.**
+**Current status: All five phases implemented and tested; Phase 3.5 (WebOCR template engine, Latin + CJK union) added 2026-10-18. 545 tests passing, 90 ignored, zero known failures.**
 
 ---
 
@@ -13,11 +13,11 @@ This spec defines concrete, testable milestones. Each phase must compile, pass t
 **Goal:** End-to-end pipeline that compiles and passes tests.
 
 ### Acceptance Criteria
-- [x] `cargo test` passes with zero unexpected failures (536 tests passing)
+- [x] `cargo test` passes with zero unexpected failures (545 tests passing)
 - [x] `cargo build --release` produces a working binary
 - [x] `ocr extract test-image.png` produces text output
 - [x] All output formats render without panic
-- [x] CLI covers: extract, batch, layout, list-languages, check, info, validate, train, benchmark, makebox, serve
+- [x] CLI covers: extract, batch, layout, list-languages, check, info, validate, train, benchmark, makebox, serve, qr (feature-gated)
 
 ### CLI Specification
 
@@ -33,6 +33,7 @@ This spec defines concrete, testable milestones. Each phase must compile, pass t
 | `train` | Train a recognition model | — | `-e, --epochs`, `-b, --batch-size`, `-l, --learning-rate`, `--engine`, `-c, --checkpoint-dir`, `--distortion` |
 | `benchmark` | Benchmark per-script accuracy | — | `-s, --samples`, `--distortion` |
 | `makebox` | Generate Tesseract `.box` training file | `IMAGE_PATH` | `-o, --output`, `-l, --lang`, `--engine`, `--preprocess` |
+| `qr` | Detect and decode QR codes in an image (requires `--features barcode`); prints `[]` when none found | `IMAGE_PATH` | `-o, --output` |
 | `serve` | Start HTTP API server (requires `--features web-api`) | — | `--host`, `--port`, `--max-upload-size` |
 
 ### Extract Flags
@@ -129,6 +130,20 @@ pub struct OcrConfig {
 | `rag` | Chunked JSON for RAG / LLM pipelines (aliases: `rag-json`, `chunks`) | `{"chunks": [{"id": 0, "kind": "paragraph", "text": "...", "section": ["Heading"]}]}` — one chunk per element, `section` is the anchoring heading path; tables render as Markdown |
 | `page` | PRImA PAGE XML (aliases: `page-xml`, `primapage`) | `<PcGts>` → `<Page>` → `<TextRegion>` → `<TextLine>` → `<Word>`, each with `<Coords>` polygon and `<TextEquiv>` (Unicode + Confidence) |
 | `pdf` | Searchable PDF (requires `--features pdf`) | Original image as JPEG XObject + invisible text layer (rendering mode 3) at word bounding boxes; multi-page TIFF → multi-page PDF |
+
+### QR report (`ocr qr`, requires `--features barcode`)
+
+A JSON array of detected codes; `[]` when the image contains none:
+
+```json
+[{"content": "https://example.com", "version": 1, "ecc_level": 1, "mask": 0,
+  "bbox": {"left": 32, "top": 32, "right": 202, "bottom": 202}}]
+```
+
+`ecc_level` is the raw format-info indicator (0=H, 1=L, 2=M, 3=Q); `bbox` is the
+axis-aligned localization in image coordinates. Detections are sorted in reading
+order (top-to-bottom, left-to-right). Detection runs on raw grayscale pixels —
+no preprocessing — because `rqrr` binarizes adaptively itself.
 
 ---
 
@@ -477,5 +492,6 @@ impl FontAttributeDetector {
 | `cuda` | no | CUDA compute backend (requires NVIDIA GPU + `cudarc`) |
 | `opencl` | no | OpenCL compute backend (requires `ocl`) |
 | `onnx` | no | ONNX weight import (`OnnxLoader` API; no CLI subcommand) |
+| `barcode` | no | QR code detection (`ocr qr` / `core::qr::detect`) via pure-Rust `rqrr` over raw grayscale (no extra `image` version in the tree) |
 | `pdfrs` | no | Deprecated no-op placeholder kept for backward compatibility — use `pdf` instead |
 | `opencv` | no | Reserved no-op placeholder — no OpenCV code path is wired yet |
