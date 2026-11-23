@@ -292,8 +292,7 @@ Usage:
   cargo run --release --example train_pure_rust -- [OPTIONS]
 
   Resume an interrupted run (loads weights; Adam state restarts):
-  train_pure_rust --mode full --init-from models/crnn-full-training.bin \
-
+  train_pure_rust --mode full --init-from models/crnn-full-training.bin --output out.bin \
 Options:
   --epochs <N>            training epochs                  [default: 10]
   --samples <N>           synthetic samples per epoch     [default: 1000]

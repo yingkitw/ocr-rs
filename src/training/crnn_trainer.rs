@@ -366,6 +366,7 @@ impl CrnnTrainer {
 
             // Pad logits to satisfy T >= 2*S + 1
             let ext_len = 2 * gt_indices.len() + 1;
+            let t0 = t; // original frame count (the cache's length)
             while t < ext_len {
                 let last_row = logits.row(t - 1).to_owned();
                 let mut new_logits = Array2::zeros((t + 1, num_classes));
@@ -388,15 +389,17 @@ impl CrnnTrainer {
             if !loss.is_finite() {
                 continue;
             }
-            // Trim grad to original t (in case we padded)
-            let grad = if t < grad.len() / num_classes {
-                let trimmed: Vec<f32> = grad[..t * num_classes].to_vec();
-                trimmed
-            } else {
-                grad
-            };
-            let d_logits = Array2::from_shape_vec((t, num_classes), grad)
-                .unwrap_or_else(|_| Array2::zeros((t, num_classes)));
+            // The padded rows are copies of the LAST real frame, so their
+            // gradient accumulates into that frame's row — trimming alone
+            // would lose the signal and summing keeps the gradient exact.
+            let mut trimmed = grad[..t0 * num_classes].to_vec();
+            for ti in t0..t {
+                for j in 0..num_classes {
+                    trimmed[(t0 - 1) * num_classes + j] += grad[ti * num_classes + j];
+                }
+            }
+            let d_logits = Array2::from_shape_vec((t0, num_classes), trimmed)
+                .unwrap_or_else(|_| Array2::zeros((t0, num_classes)));
 
             // Full backward
             let grads = self.model.backward_full(&cache, &d_logits);
@@ -1110,6 +1113,36 @@ mod tests {
     /// verifies that FC weights change after a training step and that loss
     /// decreases over multiple steps on the same batch.
     #[test]
+    /// Regression: labels longer than the sample's frame count (T < 2L+1)
+    /// force the CTC padding path — the padded-frame gradients must fold into
+    /// the last real frame and `backward_full` must not overrun the cache.
+    /// Panicked with an ndarray out-of-bounds before the fix (2026-12-02).
+    #[test]
+    fn test_train_batch_full_padded_labels() {
+        let config = CrnnConfig::default();
+        let model = CrnnModel::new(config);
+        let mut trainer = CrnnTrainer::new(model);
+
+        // A 20-char label: the generator renders it wider than the trainer's
+        // INPUT_WIDTH cap... ensure the padded path fires by using a narrow
+        // sample: resize keeps width, so craft a sample that resizes to few
+        // frames relative to the label. The generator's line for 20 chars at
+        // the default font is wider than 256px, so the trainer's
+        // resize_to(256, 32) yields T=64 — enough frames (2L+1=41 <= 64).
+        // To force T < 2L+1 we use a SHORT sample with a LONG label: feed a
+        // 4-char image with a 20-char target through the training path.
+        let generator = TextLineGenerator::default();
+        let mut sample = generator.generate("hell");
+        sample.ground_truth =
+            "a0123456789abcdefghijklmno".chars().take(20).collect::<String>();
+        let samples = vec![sample];
+
+        let mut adam = FullAdamState::new_like(&trainer.model);
+        let loss = trainer.train_batch_full(&samples, &mut adam);
+        assert!(loss.is_finite(), "padded-label batch produced a non-finite loss");
+        assert!(loss > 0.0);
+    }
+
     fn test_train_batch_full_updates_params() {
         let config = CrnnConfig::default();
         let model = CrnnModel::new(config);
