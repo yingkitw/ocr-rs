@@ -4,7 +4,7 @@
 [![docs.rs](https://docs.rs/ocr/badge.svg)](https://docs.rs/ocr)
 [![License: Apache-2.0](https://img.shields.io/crates/l/ocr)](LICENSE)
 [![Rust Edition 2024](https://img.shields.io/badge/rust-2024-edition-orange.svg)](https://doc.rust-lang.org/edition-guide/)
-[![Tests](https://img.shields.io/badge/tests-552_passing-brightgreen.svg)](#roadmap)
+[![Tests](https://img.shields.io/badge/tests-562_passing-brightgreen.svg)](#roadmap)
 [![Build](https://img.shields.io/badge/build-zero_warnings-brightgreen.svg)](#)
 
 > **Pure-Rust OCR engine and command-line tool for extracting printed text from images.** No C/C++ dependencies, no Python, no GPU required. Supports 30 languages, multi-page TIFF, and output to text, JSON, Markdown, hOCR, TSV, CSV, ALTO XML, PAGE XML, and searchable PDF. Apache-2.0 licensed.
@@ -125,6 +125,7 @@ The engine ships as both a **CLI binary** (`ocr extract image.png`) and an **emb
 - **ONNX import** (`--features onnx`): load PaddleOCR / EasyOCR weights
 - **Web API** (`--features web-api`): HTTP server with multipart upload
 - **QR detection** (`--features barcode`): `ocr qr image.png` decodes QR codes into a JSON report (content, symbol metadata, bounding box) — pure-Rust `rqrr`, raw-grayscale input; `ocr extract --qr` merges detected codes into the JSON `metadata` object
+- **1D barcode detection** (`--features barcode`): `ocr barcode image.png` decodes EAN-13/8, UPC-A/E, Code-39/93/128, Codabar and ITF into a JSON report (content, symbology, scan-line bounding box) — pure-Rust `rxing`, raw-grayscale input; `ocr extract --barcode` merges detected codes into the JSON `metadata` object
 - **CUDA** (`--features cuda`): GPU acceleration via `cudarc`
 - **OpenCL** (`--features opencl`): GPU acceleration via `ocl`
 - **SIMD** (default): CPU SIMD optimizations
@@ -238,6 +239,9 @@ ocr layout document.png -o layout.json
 
 # Detect and decode QR codes (requires --features barcode)
 ocr qr invoice.png -o qr.json
+
+# Detect and decode 1D barcodes (requires --features barcode)
+ocr barcode invoice.png -o barcodes.json
 ```
 
 ### Training and Benchmarking
@@ -326,7 +330,7 @@ Endpoints: `POST /recognize` (multipart, field name `image`), `GET /health`, `GE
 src/
 ├── api/          High-level OCR API (Ocr, TextProcessor)
 ├── cli/          CLI argument parsing with clap
-├── core/         Core OCR engine (config, engine, geometry, layout, output, text, pdf, qr)
+├── core/         Core OCR engine (config, engine, geometry, layout, output, text, pdf, qr, barcode1d)
 ├── image/        Image preprocessing pipeline (binarization, enhancement, quality)
 ├── lang/         Language support (CJK, detection, dictionary, N-gram, unicode)
 ├── layout/       Layout analysis (column/line detection, text ordering, CCL, tables, forms)
@@ -347,7 +351,7 @@ src/
 - [x] Layout analysis with CCL, column detection, reading order
 - [x] Dictionary-based post-correction
 - [x] CLI with `extract`, `batch`, `layout`, `list-languages`
-- [x] 552 tests passing
+- [x] 562 tests passing
 
 ### Phase 1 — Synthetic Training Infrastructure (DONE)
 - [x] Synthetic text-image generator with TTF font rendering and bitmap fallback

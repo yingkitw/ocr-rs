@@ -35,6 +35,10 @@ pub async fn handle_check() -> Result<()> {
     println!("  - QR code detection (ocr qr / ocr extract --qr)");
     #[cfg(not(feature = "barcode"))]
     println!("  - QR code detection: not compiled (build with --features barcode)");
+    #[cfg(feature = "barcode")]
+    println!("  - 1D barcode detection: EAN/UPC, Code-39/93/128, Codabar, ITF (ocr barcode / ocr extract --barcode)");
+    #[cfg(not(feature = "barcode"))]
+    println!("  - 1D barcode detection: not compiled (build with --features barcode)");
 
     Ok(())
 }

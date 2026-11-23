@@ -170,6 +170,7 @@ fn test_no_phantom_cli_subcommands() {
         "makebox",
         "serve",
         "qr",
+        "barcode",
     ];
     for doc in DOC_FILES {
         let text = read_doc(doc);

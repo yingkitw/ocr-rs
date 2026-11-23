@@ -4,7 +4,7 @@
 
 This spec defines concrete, testable milestones. Each phase must compile, pass tests, and demonstrate measurable improvement over the previous phase.
 
-**Current status: All five phases implemented and tested; Phase 3.5 (WebOCR template engine, Latin + CJK union) added 2026-10-18. 552 tests passing, 90 ignored, zero known failures.**
+**Current status: All five phases implemented and tested; Phase 3.5 (WebOCR template engine, Latin + CJK union) added 2026-10-18. 562 tests passing, 90 ignored, zero known failures.**
 
 ---
 
@@ -13,7 +13,7 @@ This spec defines concrete, testable milestones. Each phase must compile, pass t
 **Goal:** End-to-end pipeline that compiles and passes tests.
 
 ### Acceptance Criteria
-- [x] `cargo test` passes with zero unexpected failures (552 tests passing)
+- [x] `cargo test` passes with zero unexpected failures (562 tests passing)
 - [x] `cargo build --release` produces a working binary
 - [x] `ocr extract test-image.png` produces text output
 - [x] All output formats render without panic
@@ -34,6 +34,7 @@ This spec defines concrete, testable milestones. Each phase must compile, pass t
 | `benchmark` | Benchmark per-script accuracy | — | `-s, --samples`, `--distortion` |
 | `makebox` | Generate Tesseract `.box` training file | `IMAGE_PATH` | `-o, --output`, `-l, --lang`, `--engine`, `--preprocess` |
 | `qr` | Detect and decode QR codes in an image (requires `--features barcode`); prints `[]` when none found | `IMAGE_PATH` | `-o, --output` |
+| `barcode` | Detect and decode 1D barcodes in an image (requires `--features barcode`); prints `[]` when none found | `IMAGE_PATH` | `-o, --output` |
 | `serve` | Start HTTP API server (requires `--features web-api`) | — | `--host`, `--port`, `--max-upload-size` |
 
 ### Extract Flags
@@ -55,6 +56,7 @@ This spec defines concrete, testable milestones. Each phase must compile, pass t
 | `--threshold-method` | `otsu` | Page binarization method for layout analysis (Tesseract `thresholding_method`): `0`–`3` or symbolic names — `otsu` (0), `leptonica` (1), `sauvola` (2), `niblack` (3). Sauvola/Niblack hold up better on uneven backgrounds and degraded scans; the CRNN path itself stays grayscale. |
 | `--model` | bundled `models/crnn-en.bin` | Recognition model override. Accepts a raw `OCR1` model file **or** an `OCRB` multi-component bundle (Tesseract `traineddata`-style container, see `src/recognition/archive.rs`) whose CRNN component is loaded; if the bundle carries a `Dictionary` component it replaces the built-in language dictionary for `--dict-correct`. |
 | `--qr` | false | Also detect and decode QR codes (requires `--features barcode`); results land in the JSON `metadata` object as `qr_count`, `qr_N` (content) and `qr_N_bbox` (`left,top,right,bottom`), page 1 only for multi-page TIFF |
+| `--barcode` | false | Also detect and decode 1D barcodes (requires `--features barcode`); results land in the JSON `metadata` object as `barcode_count`, `barcode_N` (`"<format>: <content>"`) and `barcode_N_bbox`, page 1 only for multi-page TIFF |
 | `--whitelist` | none | Restrict recognition to these characters only (Tesseract `tessedit_char_whitelist`), e.g. `--whitelist 0123456789` |
 | `--blacklist` | none | Reject these characters from the output (Tesseract `tessedit_char_blacklist`), e.g. `--blacklist "|~"` |
 | `--user-words` | none | Word-list file merged into the language dictionary (Tesseract `user_words_file`): one word per line; reaches dictionary correction, rescorer bonus and word-acceptance gates |
@@ -147,6 +149,24 @@ A JSON array of detected codes; `[]` when the image contains none:
 axis-aligned localization in image coordinates. Detections are sorted in reading
 order (top-to-bottom, left-to-right). Detection runs on raw grayscale pixels —
 no preprocessing — because `rqrr` binarizes adaptively itself.
+
+### 1D barcode report (`ocr barcode`, requires `--features barcode`)
+
+A JSON array of detected codes; `[]` when the image contains none:
+
+```json
+[{"content": "4006381333931", "format": "ean 13",
+  "bbox": {"left": 44, "top": 38, "right": 416, "bottom": 42}}]
+```
+
+`format` is the symbology name as reported by `rxing` (`"ean 13"`, `"code 128"`,
+…). Decoded symbologies: EAN-13, EAN-8, UPC-A, UPC-E, Code-39, Code-93,
+Code-128, Codabar, ITF. The 1D readers report the scan line through the symbol,
+not its full height — `bbox` is that line expanded by a 2 px band (QR symbols
+report full area instead). Detections are sorted in reading order and run on
+raw grayscale pixels (`rxing` binarizes adaptively itself).
+
+---
 
 ---
 
@@ -495,6 +515,6 @@ impl FontAttributeDetector {
 | `cuda` | no | CUDA compute backend (requires NVIDIA GPU + `cudarc`) |
 | `opencl` | no | OpenCL compute backend (requires `ocl`) |
 | `onnx` | no | ONNX weight import (`OnnxLoader` API; no CLI subcommand) |
-| `barcode` | no | QR code detection (`ocr qr` / `core::qr::detect`) via pure-Rust `rqrr` over raw grayscale (no extra `image` version in the tree) |
+| `barcode` | no | QR code detection (`ocr qr` / `core::qr::detect`) via pure-Rust `rqrr` over raw grayscale + 1D barcode detection (`ocr barcode` / `core::barcode1d::detect`) via pure-Rust `rxing` (`oned` decoders only, `no_character_set_support`) — neither pulls an extra `image` version into the tree |
 | `pdfrs` | no | Deprecated no-op placeholder kept for backward compatibility — use `pdf` instead |
 | `opencv` | no | Reserved no-op placeholder — no OpenCV code path is wired yet |

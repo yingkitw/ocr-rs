@@ -10,10 +10,14 @@ pub mod output;
 #[cfg(feature = "pdf")]
 pub mod pdf;
 #[cfg(feature = "barcode")]
+pub mod barcode1d;
+#[cfg(feature = "barcode")]
 pub mod qr;
 pub mod recognition;
 pub mod text;
 
+#[cfg(feature = "barcode")]
+pub use barcode1d::*;
 pub use config::*;
 pub use engine::*;
 pub use geometry::*;

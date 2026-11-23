@@ -35,6 +35,7 @@ async fn main() -> Result<()> {
             threshold_method,
             model,
             qr,
+            barcode,
         } => {
             handle_extract(
                 image_path,
@@ -56,6 +57,7 @@ async fn main() -> Result<()> {
                 &threshold_method,
                 model.map(|p| p.to_string_lossy().into_owned()),
                 qr,
+                barcode,
             )
             .await?;
         }
@@ -126,6 +128,10 @@ async fn main() -> Result<()> {
         #[cfg(feature = "barcode")]
         Commands::Qr { image_path, output } => {
             handle_qr(image_path, output).await?;
+        }
+        #[cfg(feature = "barcode")]
+        Commands::Barcode { image_path, output } => {
+            handle_barcode(image_path, output).await?;
         }
         #[cfg(feature = "web-api")]
         Commands::Serve {

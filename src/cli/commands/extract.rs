@@ -29,6 +29,7 @@ pub async fn handle_extract(
     threshold_method: &str,
     model: Option<String>,
     qr: bool,
+    barcode: bool,
 ) -> Result<()> {
     info!(
         "Starting OCR extraction for: {:?} (psm={}, format={}, engine={}, dpi={}, threshold={})",
@@ -99,6 +100,37 @@ pub async fn handle_extract(
             }
         }
         info!("QR detection: {} code(s) found", codes.len());
+    }
+
+    // Optional 1D-barcode pass: decode into the result's metadata object
+    // (`barcode_count`, `barcode_N`, `barcode_N_bbox`). Requires the `barcode` feature.
+    #[cfg(feature = "barcode")]
+    if barcode {
+        let gray = ::image::load_from_memory(&image_data)
+            .map_err(|e| anyhow!("failed to decode image: {}", e))?
+            .to_luma8();
+        let (width, height) = gray.dimensions();
+        let codes = ocr::core::barcode1d::detect(gray.as_raw(), width, height);
+        if let Some(first) = results.first_mut() {
+            first.metadata.insert("barcode_count".to_string(), codes.len().to_string());
+            for (i, code) in codes.iter().enumerate() {
+                first.metadata.insert(format!("barcode_{i}"), format!("{}: {}", code.format, code.content));
+                first.metadata.insert(
+                    format!("barcode_{i}_bbox"),
+                    format!(
+                        "{},{},{},{}",
+                        code.bbox.left, code.bbox.top, code.bbox.right, code.bbox.bottom
+                    ),
+                );
+            }
+        }
+        info!("1D barcode detection: {} code(s) found", codes.len());
+    }
+    #[cfg(not(feature = "barcode"))]
+    if barcode {
+        return Err(anyhow!(
+            "--barcode requires building with --features barcode"
+        ));
     }
     #[cfg(not(feature = "barcode"))]
     if qr {

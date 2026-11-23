@@ -49,6 +49,16 @@ fn test_cli_check_command() {
     cmd.assert().stdout(predicates::str::contains(
         "QR code detection: not compiled (build with --features barcode)",
     ));
+
+    // 1D barcode capability line is feature-gated too.
+    #[cfg(feature = "barcode")]
+    cmd.assert().stdout(predicates::str::contains(
+        "1D barcode detection: EAN/UPC, Code-39/93/128, Codabar, ITF",
+    ));
+    #[cfg(not(feature = "barcode"))]
+    cmd.assert().stdout(predicates::str::contains(
+        "1D barcode detection: not compiled (build with --features barcode)",
+    ));
 }
 
 #[test]

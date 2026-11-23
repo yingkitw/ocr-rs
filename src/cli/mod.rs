@@ -105,6 +105,11 @@ pub enum Commands {
         /// (requires building with `--features barcode`)
         #[arg(long)]
         qr: bool,
+
+        /// Also detect and decode 1D barcodes into the JSON `metadata` object
+        /// (requires building with `--features barcode`)
+        #[arg(long)]
+        barcode: bool,
     },
 
     /// Batch process multiple images from a directory
@@ -250,6 +255,18 @@ pub enum Commands {
         image_path: PathBuf,
 
         /// Output file for the QR report JSON (optional, prints to stdout if not specified)
+        #[arg(short, long, value_name = "FILE")]
+        output: Option<PathBuf>,
+    },
+
+    /// Detect and decode 1D barcodes (EAN/UPC/Code-39/93/128, Codabar, ITF) in an image
+    #[cfg(feature = "barcode")]
+    Barcode {
+        /// Path to the image file
+        #[arg(value_name = "IMAGE_PATH")]
+        image_path: PathBuf,
+
+        /// Output file for the barcode report JSON (optional, prints to stdout if not specified)
         #[arg(short, long, value_name = "FILE")]
         output: Option<PathBuf>,
     },
