@@ -283,20 +283,32 @@ pub fn match_glyph(
     let mut best_lower: Option<CaseReading> = None;
     let mut best_upper: Option<CaseReading> = None;
 
+    // The shifted-window norm depends only on the SAMPLE and the offset —
+    // precompute once per glyph instead of once per template per offset.
+    let span = (2 * opts.shift + 1) as usize;
+    let mut norms: Vec<f32> = Vec::with_capacity(span * span);
+    for dy in -opts.shift..=opts.shift {
+        for dx in -opts.shift..=opts.shift {
+            norms.push(shift_norm(vec, frame, dx, dy));
+        }
+    }
+
     for t in templates {
         if let Some(bar) = opts.min_score
             && !can_reach(t, aspect, &opts, bar)
         {
             continue;
         }
-        let mut s = match_one_shift(vec, aspect, t, frame, 0, 0);
+        let mut s = match_one_shift(vec, aspect, t, frame, 0, 0, norms[0]);
         if opts.shift > 0 {
             for dy in -opts.shift..=opts.shift {
                 for dx in -opts.shift..=opts.shift {
                     if dx == 0 && dy == 0 {
                         continue;
                     }
-                    let sc = match_one_shift(vec, aspect, t, frame, dx, dy);
+                    let idx = ((dy + opts.shift as isize) * span as isize
+                        + (dx + opts.shift as isize)) as usize;
+                    let sc = match_one_shift(vec, aspect, t, frame, dx, dy, norms[idx]);
                     if sc > s {
                         s = sc;
                     }
@@ -351,6 +363,29 @@ pub fn match_glyph(
 /// Cosine of the (shifted) sample against one template, minus the aspect
 /// penalty. The per-shift L2 norm is recomputed because the clipped window
 /// changes it.
+/// L2 norm of the shifted sample window — the visible part of `vec` under a
+/// (dx, dy) offset. Shared by every template at the same shift, so
+/// `match_glyph` precomputes these once per glyph.
+fn shift_norm(vec: &[f32], frame: usize, dx: isize, dy: isize) -> f32 {
+    let mut wn = 0.0f32;
+    for y in 0..frame {
+        let sy = y as isize - dy;
+        if sy < 0 || sy >= frame as isize {
+            continue;
+        }
+        let syrow = sy as usize * frame;
+        for x in 0..frame {
+            let sx = x as isize - dx;
+            if sx < 0 || sx >= frame as isize {
+                continue;
+            }
+            let v = vec[syrow + sx as usize];
+            wn += v * v;
+        }
+    }
+    wn.sqrt().max(1.0)
+}
+
 fn match_one_shift(
     vec: &[f32],
     aspect: f32,
@@ -358,9 +393,12 @@ fn match_one_shift(
     frame: usize,
     dx: isize,
     dy: isize,
+    wn: f32,
 ) -> f32 {
+    // Sample values are non-negative by construction (place_glyph ∈ [0,1],
+    // blur3 is a positive linear mix), so the old `if v > 0.0` skip was
+    // multiplication by zero — removing it lets LLVM vectorize the loop.
     let mut dot = 0.0f32;
-    let mut wn = 0.0f32;
     for y in 0..frame {
         let sy = y as isize - dy;
         if sy < 0 || sy >= frame as isize {
@@ -373,16 +411,11 @@ fn match_one_shift(
             if sx < 0 || sx >= frame as isize {
                 continue;
             }
-            let v = vec[syrow + sx as usize];
-            if v > 0.0 {
-                dot += v * t.vec[yrow + x];
-                wn += v * v;
-            }
+            dot += vec[syrow + sx as usize] * t.vec[yrow + x];
         }
     }
-    let vn = wn.sqrt().max(1.0);
     let penalty = ASPECT_WEIGHT * ((aspect.max(1e-6) / t.aspect.max(1e-6)).ln().abs());
-    dot / (vn * t.norm).max(1e-6) - penalty
+    dot / (wn * t.norm).max(1e-6) - penalty
 }
 
 #[cfg(test)]
