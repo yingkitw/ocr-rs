@@ -724,10 +724,14 @@ impl BiLstmLayer {
         let mut output = Array2::zeros((seq_len, self.hidden_size));
         let hs = self.hidden_size;
 
+        // The input transform W_ih·x does not depend on the recurrence —
+        // hoist it out of the sequential loop into one GEMM (the hot path:
+        // T×4·hs·in_dim MACs in a single cache-friendly pass).
+        let input_gates = w_ih.dot(&input.t()); // (4·hs, T)
+
         for t in 0..seq_len {
-            let xt = input.row(t);
-            let gates =
-                Self::mat_vec_add(w_ih, &xt.to_owned(), b_ih) + Self::mat_vec_add(w_hh, &h, b_hh);
+            let mut gates: Array1<f32> = b_ih.clone() + &input_gates.column(t);
+            gates += &Self::mat_vec_add(w_hh, &h, b_hh);
 
             let i = Self::sigmoid(&gates.slice(s![0..hs]).to_owned());
             let f = Self::sigmoid(&gates.slice(s![hs..2 * hs]).to_owned());

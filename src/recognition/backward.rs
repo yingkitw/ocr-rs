@@ -411,22 +411,19 @@ fn lstm_sequence_with_cache(
     let mut h = Array1::zeros(hs);
     let mut c = Array1::zeros(hs);
     let mut steps = Vec::with_capacity(t);
+    // gates = W_ih·x + b_ih + W_hh·h + b_hh — must match the inference
+    // `BiLstmLayer::lstm_forward` exactly (the bias terms are NOT optional:
+    // dropping b_ih changes gate saturation and thus every gradient through
+    // the network).
+    //
+    // W_ih·x does not depend on the recurrence, so the whole input transform
+    // hoists out of the sequential loop into one GEMM — the hot path for
+    // inference (T×4·hs·in_dim MACs in one cache-friendly pass) and for
+    // training alike.
+    let input_gates = w_ih.dot(&input.t()); // (4·hs, T)
     for ti in 0..t {
-        let xt = input.row(ti).to_owned();
-        // Manual matmul: w_ih.T @ xt = sum_k w_ih[j, k] * xt[k] over k, for each j
-        // w_ih has shape (4*hs, in_dim). xt has shape (in_dim,).
-        // gates = W_ih·x + b_ih + W_hh·h + b_hh — must match the inference
-        // `BiLstmLayer::lstm_forward` exactly (the bias terms are NOT
-        // optional: dropping b_ih changes gate saturation and thus every
-        // gradient through the network).
-        let mut gates = b_ih.clone();
-        for j in 0..(4 * hs) {
-            let mut acc = 0.0f32;
-            for k in 0..xt.len() {
-                acc += w_ih[[j, k]] * xt[k];
-            }
-            gates[j] += acc;
-        }
+        // gates = b_ih + input_gates[.., ti] + W_hh·h + b_hh
+        let mut gates = b_ih.clone() + &input_gates.column(ti);
         for j in 0..(4 * hs) {
             let mut acc = 0.0f32;
             for k in 0..hs {

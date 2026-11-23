@@ -392,15 +392,18 @@ impl OcrEngine {
 
         // Step 1: Image preprocessing
         profiler.start_operation("preprocessing");
+        let phase_start = std::time::Instant::now();
         let preprocessed_image = if self.config.image_processing.enable_preprocessing {
             self.preprocess_image(&image).await?
         } else {
             image
         };
         profiler.stop_operation();
+        tracing::debug!("phase preprocessing: {:.1} ms", phase_start.elapsed().as_secs_f32() * 1e3);
 
         // Step 2: Layout analysis
         profiler.start_operation("layout_analysis");
+        let phase_start = std::time::Instant::now();
         let layout_result = if self.config.layout_analysis.enable_layout_analysis {
             self.analyze_layout(&preprocessed_image).await?
         } else {
@@ -446,18 +449,25 @@ impl OcrEngine {
         }
 
         // Step 3: Text recognition
+        profiler.stop_operation();
+        tracing::debug!("phase layout: {:.1} ms", phase_start.elapsed().as_secs_f32() * 1e3);
+
         profiler.start_operation("recognition");
+        let phase_start = std::time::Instant::now();
         let recognition_result = self
             .recognize_text(&preprocessed_image, &layout_result)
             .await?;
         profiler.stop_operation();
+        tracing::debug!("phase recognition: {:.1} ms", phase_start.elapsed().as_secs_f32() * 1e3);
 
         // Step 4: Post-processing
         profiler.start_operation("post_processing");
+        let phase_start = std::time::Instant::now();
         let mut text_result = self
             .post_process_result(recognition_result, &preprocessed_image)
             .await?;
         profiler.stop_operation();
+        tracing::debug!("phase post: {:.1} ms", phase_start.elapsed().as_secs_f32() * 1e3);
 
         // Per-word text/background colors, sampled from the RGB copy of the
         // input captured above. Word boxes live in preprocessed coordinates;
@@ -1008,11 +1018,16 @@ impl OcrEngine {
                 ))
             })?;
 
+        let t_rec = std::time::Instant::now();
         let result = ocr.recognize(&crate::webocr::GrayImage {
             width: w,
             height: h,
             data: gray_data,
         });
+        tracing::debug!(
+            "engine.recognize call: {:.1} ms",
+            t_rec.elapsed().as_secs_f32() * 1e3
+        );
 
         let mut full_text = result.text.clone();
         if !full_text.is_empty() {
@@ -1229,19 +1244,32 @@ impl OcrEngine {
                 .collect()
         };
 
-        for region_img in &regions {
-            let detailed = model
-                .recognize_detailed(
-                    region_img,
-                    dict_handler.as_ref().map(|h| h.dictionary()),
-                    ngram.as_ref(),
-                )
-                .unwrap_or_else(|_| crate::recognition::crnn::CrnnRecognition {
-                    text: String::new(),
-                    confidence: 0.0,
-                    char_confidences: Vec::new(),
-                    char_x_centers: Vec::new(),
-                });
+        let region_prep_ms = std::time::Instant::now();
+        let _prep_note = tracing::debug!("region prep: {} region(s)", regions.len());
+
+        // Regions are independent reads of the shared model — recognize them
+        // in parallel (rayon collect preserves region order) instead of
+        // serializing 24 ms forwards.
+        use rayon::prelude::*;
+        let region_results: Vec<crate::recognition::crnn::CrnnRecognition> = regions
+            .par_iter()
+            .map(|region_img| {
+                model
+                    .recognize_detailed(
+                        region_img,
+                        dict_handler.as_ref().map(|h| h.dictionary()),
+                        ngram.as_ref(),
+                    )
+                    .unwrap_or_else(|_| crate::recognition::crnn::CrnnRecognition {
+                        text: String::new(),
+                        confidence: 0.0,
+                        char_confidences: Vec::new(),
+                        char_x_centers: Vec::new(),
+                    })
+            })
+            .collect();
+
+        for detailed in &region_results {
             if !detailed.text.trim().is_empty() {
                 if !full_text.is_empty() {
                     full_text.push('\n');
@@ -1281,6 +1309,10 @@ impl OcrEngine {
             conf_sum += detailed.confidence;
             conf_count += 1;
         }
+        tracing::debug!(
+            "region prep+loop: {:.1} ms total",
+            region_prep_ms.elapsed().as_secs_f32() * 1e3
+        );
 
         let confidence = if conf_count == 0 {
             0.0

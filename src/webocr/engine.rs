@@ -802,7 +802,7 @@ pub fn run_ocr(
                         &latin_refs
                     },
                     32,
-                    1,
+                    0,
                 );
                 let cj_pool = shortlist(&vec_cjk, frame, &cjk_refs, 64, 1);
                 let lat = match_glyph(
@@ -838,8 +838,11 @@ pub fn run_ocr(
                 let m = if lat.score > cj.score { lat } else { cj };
                 (both, m)
             } else {
+                // Latin fine matching never shifts (match_shift = 0 without
+                // CJK) — score the coarse prefilter at the same shift so it
+                // recalls what the fine pass can actually win.
                 let pool = if shortlist_needed {
-                    shortlist(&vec, frame, &main_refs, 64, 1)
+                    shortlist(&vec, frame, &main_refs, 64, 0)
                 } else {
                     main_refs.clone()
                 };
@@ -916,7 +919,7 @@ pub fn run_ocr(
                 } else {
                     &latin_refs
                 };
-                shortlist(&vec, frame, sub, 32, 1)
+                shortlist(&vec, frame, sub, 32, 0)
             } else {
                 latin_refs.clone()
             };
@@ -1205,6 +1208,12 @@ pub fn run_ocr(
         .map(|c| c.score)
         .sum();
     let t3 = started.elapsed().as_secs_f64() * 1000.0;
+    tracing::debug!(
+        "webocr timing: binarize {:.1} ms, segment {:.1} ms, recognize {:.1} ms",
+        t_skew - t0,
+        t2 - t_skew,
+        t3 - t2
+    );
 
     // 5 · Layout — reassemble line geometry into the text: a blank line
     // where the vertical gap clearly exceeds normal leading (a paragraph
