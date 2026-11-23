@@ -4,7 +4,7 @@
 
 This spec defines concrete, testable milestones. Each phase must compile, pass tests, and demonstrate measurable improvement over the previous phase.
 
-**Current status: All five phases implemented and tested; Phase 3.5 (WebOCR template engine, Latin + CJK union) added 2026-10-18. 545 tests passing, 90 ignored, zero known failures.**
+**Current status: All five phases implemented and tested; Phase 3.5 (WebOCR template engine, Latin + CJK union) added 2026-10-18. 549 tests passing, 90 ignored, zero known failures.**
 
 ---
 
@@ -13,7 +13,7 @@ This spec defines concrete, testable milestones. Each phase must compile, pass t
 **Goal:** End-to-end pipeline that compiles and passes tests.
 
 ### Acceptance Criteria
-- [x] `cargo test` passes with zero unexpected failures (545 tests passing)
+- [x] `cargo test` passes with zero unexpected failures (549 tests passing)
 - [x] `cargo build --release` produces a working binary
 - [x] `ocr extract test-image.png` produces text output
 - [x] All output formats render without panic
@@ -54,6 +54,7 @@ This spec defines concrete, testable milestones. Each phase must compile, pass t
 | `--dpi` | `300` | Input image resolution in DPI (affects super-resolution and layout heuristics) |
 | `--threshold-method` | `otsu` | Page binarization method for layout analysis (Tesseract `thresholding_method`): `0`–`3` or symbolic names — `otsu` (0), `leptonica` (1), `sauvola` (2), `niblack` (3). Sauvola/Niblack hold up better on uneven backgrounds and degraded scans; the CRNN path itself stays grayscale. |
 | `--model` | bundled `models/crnn-en.bin` | Recognition model override. Accepts a raw `OCR1` model file **or** an `OCRB` multi-component bundle (Tesseract `traineddata`-style container, see `src/recognition/archive.rs`) whose CRNN component is loaded; if the bundle carries a `Dictionary` component it replaces the built-in language dictionary for `--dict-correct`. |
+| `--qr` | false | Also detect and decode QR codes (requires `--features barcode`); results land in the JSON `metadata` object as `qr_count`, `qr_N` (content) and `qr_N_bbox` (`left,top,right,bottom`), page 1 only for multi-page TIFF |
 | `--whitelist` | none | Restrict recognition to these characters only (Tesseract `tessedit_char_whitelist`), e.g. `--whitelist 0123456789` |
 | `--blacklist` | none | Reject these characters from the output (Tesseract `tessedit_char_blacklist`), e.g. `--blacklist "|~"` |
 | `--user-words` | none | Word-list file merged into the language dictionary (Tesseract `user_words_file`): one word per line; reaches dictionary correction, rescorer bonus and word-acceptance gates |
@@ -80,7 +81,9 @@ This spec defines concrete, testable milestones. Each phase must compile, pass t
 
 OSD metadata keys (JSON output / `TextResult.metadata`): `psm`,
 `orientation` (degrees), `orientation_confidence` (0–100), `script`,
-`script_confidence` (0–100), `layout_regions` (PSM 2). OSD confidence uses a
+`script_confidence` (0–100), `layout_regions` (PSM 2). `OcrJsonOutput` carries
+the map under a top-level `metadata` key, omitted when empty; QR detections
+(`--qr`) use the same object (`qr_count`, `qr_N`, `qr_N_bbox`). OSD confidence uses a
 two-stage scorer (projection variance for the axis, vertical-mass asymmetry +
 an "upside-down is improbable" guard for 0°/180° polarity) — see
 `ImageEnhancer::detect_orientation_with_confidence`.

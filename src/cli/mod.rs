@@ -100,6 +100,11 @@ pub enum Commands {
         /// file). Overrides the bundled model.
         #[arg(long, value_name = "FILE")]
         model: Option<PathBuf>,
+
+        /// Also detect and decode QR codes into the JSON `metadata` object
+        /// (requires building with `--features barcode`)
+        #[arg(long)]
+        qr: bool,
     },
 
     /// Batch process multiple images from a directory

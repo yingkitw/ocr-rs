@@ -34,6 +34,7 @@ async fn main() -> Result<()> {
             dpi,
             threshold_method,
             model,
+            qr,
         } => {
             handle_extract(
                 image_path,
@@ -54,6 +55,7 @@ async fn main() -> Result<()> {
                 user_patterns,
                 &threshold_method,
                 model.map(|p| p.to_string_lossy().into_owned()),
+                qr,
             )
             .await?;
         }

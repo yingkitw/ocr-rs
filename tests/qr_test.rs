@@ -375,3 +375,50 @@ fn cli_qr_subcommand_reports_empty_array_without_codes() {
     let s = String::from_utf8(out.stdout).unwrap();
     assert!(s.trim().contains("[]"), "expected empty JSON array, got: {s}");
 }
+
+// ---------------------------------------------------------------------------
+// `ocr extract --qr` pipeline integration
+// ---------------------------------------------------------------------------
+
+#[test]
+fn cli_extract_with_qr_flag_reports_qr_in_json_metadata() {
+    let dir = tempfile::tempdir().unwrap();
+    let png = dir.path().join("qr.png");
+    std::fs::write(&png, qr_png_bytes("HELLO OCR 123")).unwrap();
+
+    let out = Command::cargo_bin("ocr")
+        .unwrap()
+        .arg("extract")
+        .arg(&png)
+        .arg("--qr")
+        .arg("-f")
+        .arg("json")
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let s = String::from_utf8(out.stdout).unwrap();
+    assert!(s.contains("\"qr_0\""), "qr_0 metadata key missing: {s}");
+    assert!(s.contains("HELLO OCR 123"), "decoded content missing: {s}");
+    // metadata values are strings (HashMap<String, String>)
+    assert!(s.contains("\"qr_count\": \"1\""), "qr_count missing: {s}");
+    assert!(s.contains("\"qr_0_bbox\""), "bbox metadata missing: {s}");
+}
+
+#[test]
+fn cli_extract_without_qr_flag_carries_no_qr_metadata() {
+    let dir = tempfile::tempdir().unwrap();
+    let png = dir.path().join("qr.png");
+    std::fs::write(&png, qr_png_bytes("HELLO OCR 123")).unwrap();
+
+    let out = Command::cargo_bin("ocr")
+        .unwrap()
+        .arg("extract")
+        .arg(&png)
+        .arg("-f")
+        .arg("json")
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let s = String::from_utf8(out.stdout).unwrap();
+    assert!(!s.contains("qr_0"), "no QR metadata expected without --qr");
+}

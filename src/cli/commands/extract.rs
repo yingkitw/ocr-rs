@@ -28,6 +28,7 @@ pub async fn handle_extract(
     user_patterns: Option<String>,
     threshold_method: &str,
     model: Option<String>,
+    qr: bool,
 ) -> Result<()> {
     info!(
         "Starting OCR extraction for: {:?} (psm={}, format={}, engine={}, dpi={}, threshold={})",
@@ -74,6 +75,37 @@ pub async fn handle_extract(
         .recognize_text_from_bytes_multi_page(&image_data)
         .await
         .map_err(|e| anyhow!("{}", e))?;
+
+    // Optional QR pass: decode QR codes into the result's metadata object
+    // (`qr_count`, `qr_N`, `qr_N_bbox`). Requires the `barcode` feature.
+    #[cfg(feature = "barcode")]
+    if qr {
+        let gray = ::image::load_from_memory(&image_data)
+            .map_err(|e| anyhow!("failed to decode image: {}", e))?
+            .to_luma8();
+        let (width, height) = gray.dimensions();
+        let codes = ocr::core::qr::detect(gray.as_raw(), width, height);
+        if let Some(first) = results.first_mut() {
+            first.metadata.insert("qr_count".to_string(), codes.len().to_string());
+            for (i, code) in codes.iter().enumerate() {
+                first.metadata.insert(format!("qr_{i}"), code.content.clone());
+                first.metadata.insert(
+                    format!("qr_{i}_bbox"),
+                    format!(
+                        "{},{},{},{}",
+                        code.bbox.left, code.bbox.top, code.bbox.right, code.bbox.bottom
+                    ),
+                );
+            }
+        }
+        info!("QR detection: {} code(s) found", codes.len());
+    }
+    #[cfg(not(feature = "barcode"))]
+    if qr {
+        return Err(anyhow!(
+            "--qr requires building with --features barcode"
+        ));
+    }
 
     // Apply dictionary correction to all pages
     if dict_correct {

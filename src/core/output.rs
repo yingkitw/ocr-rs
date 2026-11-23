@@ -61,6 +61,12 @@ pub struct OcrJsonOutput {
     pub engine_info: EngineInfo,
     /// Timestamp
     pub timestamp: String,
+    /// Metadata carried on the result — PSM/OSD data (`orientation`, `psm`,
+    /// `script`, …) and QR detections (`--qr`: `qr_count`, `qr_N`,
+    /// `qr_N_bbox`). Omitted from the JSON when empty so default output is
+    /// unchanged.
+    #[serde(skip_serializing_if = "HashMap::is_empty")]
+    pub metadata: HashMap<String, String>,
 }
 
 /// Image size information
@@ -184,6 +190,7 @@ pub fn to_json_output(result: &TextResult) -> OcrJsonOutput {
             model_type: None,
         },
         timestamp: Utc::now().to_rfc3339(),
+        metadata: result.metadata.clone(),
     }
 }
 
@@ -1153,6 +1160,30 @@ mod tests {
         assert!(json.contains("\"confidence\": 0.9"));
         assert!(json.contains("Hello"));
         assert!(json.contains("World"));
+    }
+
+    #[test]
+    fn test_format_json_carries_metadata_when_present() {
+        let mut result = create_test_result();
+        result
+            .metadata
+            .insert("qr_count".to_string(), "1".to_string());
+        result
+            .metadata
+            .insert("qr_0".to_string(), "https://example.com".to_string());
+        let json = format_json(&result).unwrap();
+        assert!(json.contains("\"metadata\""));
+        assert!(json.contains("https://example.com"));
+    }
+
+    #[test]
+    fn test_format_json_omits_metadata_when_empty() {
+        // Default results have no metadata — the JSON must stay unchanged
+        // (no empty `metadata: {}` object) so existing consumers see the
+        // same shape as before the field existed.
+        let result = create_test_result();
+        let json = format_json(&result).unwrap();
+        assert!(!json.contains("\"metadata\""));
     }
 
     #[test]
