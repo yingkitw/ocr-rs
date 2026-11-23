@@ -34,9 +34,18 @@ fn run() -> Result<()> {
     let num_classes = vocab.size();
     println!("vocab size: {} (incl. blank)", num_classes);
 
-    // Build a model with default config (random init weights)
+    // Build a model — random init weights, or resume from `--init-from`
+    // (e.g. the last checkpoint of an interrupted run; Adam moments restart,
+    // which is standard practice for optimizer-state-free resumes).
     let cfg = CrnnConfig::default();
-    let mut trainer = CrnnTrainer::new(ocr::recognition::crnn::CrnnModel::new(cfg))
+    let base_model = match &args.init_from {
+        Some(path) => {
+            println!("init-from: {}", path);
+            ocr::recognition::loader::load_from_path(std::path::Path::new(path))?
+        }
+        None => ocr::recognition::crnn::CrnnModel::new(cfg),
+    };
+    let mut trainer = CrnnTrainer::new(base_model)
         .with_learning_rate(args.learning_rate)
         .with_batch_size(args.batch_size);
     let mut full_adam = FullAdamState::new_like(&trainer.model);
@@ -164,7 +173,12 @@ fn save_model(model: &ocr::recognition::crnn::CrnnModel, _vocab: &Vocabulary, ou
     if let Some(parent) = std::path::Path::new(output).parent() {
         std::fs::create_dir_all(parent).ok();
     }
-    std::fs::write(output, &bytes).expect("write model");
+    // Write to a sibling temp file and rename — atomic-ish, and avoids
+    // PermissionDenied from file-sync daemons holding the target open
+    // (macOS Desktop/iCloud sync hit exactly that mid-run on 2026-12-02).
+    let tmp = format!("{output}.tmp");
+    std::fs::write(&tmp, &bytes).expect("write model tmp");
+    std::fs::rename(&tmp, output).expect("rename model");
     println!("  -> saved {} ({} bytes)", output, bytes.len());
     let _ = Array1::<f32>::zeros(0); // unused, just to keep ndarray dep used
 }
@@ -213,6 +227,7 @@ struct Args {
     max_text_len: usize,
     distortion: String,
     mode: String,
+    init_from: Option<String>,
 }
 
 impl Args {
@@ -226,6 +241,7 @@ impl Args {
             max_text_len: 4,
             distortion: "mild".to_string(),
             mode: "fc".to_string(),
+            init_from: None,
         };
         let mut iter = std::env::args().skip(1);
         while let Some(arg) = iter.next() {
@@ -240,6 +256,7 @@ impl Args {
                 "--max-len" => a.max_text_len = iter.next().unwrap().parse().unwrap(),
                 "--distortion" => a.distortion = iter.next().unwrap(),
                 "--mode" => a.mode = iter.next().unwrap(),
+                "--init-from" => a.init_from = Some(iter.next().unwrap().to_string()),
                 "--help" | "-h" => {
                     println!("{}", USAGE);
                     std::process::exit(0);
@@ -256,6 +273,9 @@ Train the bundled CRNN with in-crate pure-Rust CTC + full BPTT (CNN + BiLSTM + F
 
 Usage:
   cargo run --release --example train_pure_rust -- [OPTIONS]
+
+  Resume an interrupted run (loads weights; Adam state restarts):
+  train_pure_rust --mode full --init-from models/crnn-full-training.bin \
 
 Options:
   --epochs <N>            training epochs                  [default: 10]
