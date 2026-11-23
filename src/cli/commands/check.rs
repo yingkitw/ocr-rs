@@ -31,6 +31,10 @@ pub async fn handle_check() -> Result<()> {
     println!("  - Per-script benchmarking: CER/WER evaluation");
     println!("  - Font attribute detection (bold, italic, monospace)");
     println!("  - INT8 quantization for edge deployment");
+    #[cfg(feature = "barcode")]
+    println!("  - QR code detection (ocr qr / ocr extract --qr)");
+    #[cfg(not(feature = "barcode"))]
+    println!("  - QR code detection: not compiled (build with --features barcode)");
 
     Ok(())
 }

@@ -39,6 +39,16 @@ fn test_cli_check_command() {
         ))
         // Pattern matching was removed in v0.2 — it must not be advertised.
         .stdout(predicates::str::contains("Pattern matching").not());
+
+    // QR capability line is feature-gated (matches the `pdf`-gated output line above).
+    #[cfg(feature = "barcode")]
+    cmd.assert().stdout(predicates::str::contains(
+        "QR code detection (ocr qr / ocr extract --qr)",
+    ));
+    #[cfg(not(feature = "barcode"))]
+    cmd.assert().stdout(predicates::str::contains(
+        "QR code detection: not compiled (build with --features barcode)",
+    ));
 }
 
 #[test]
