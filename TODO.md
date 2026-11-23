@@ -2,7 +2,7 @@
 
 ## Completed
 
-All five phases of the OCR roadmap are implemented and tested (549 tests passing, 90 more ignored behind `--ignored`).
+All five phases of the OCR roadmap are implemented and tested (552 tests passing, 90 more ignored behind `--ignored`).
 
 - **CJK recognition actually works now** (2026-11-21): two stacked bugs made the CJK union library emit garbage despite a "passing" test. (1) `RustTypeRenderer::render_grid` wrote `glyph.draw` output at canvas (0,0) — rusttype `draw` yields offsets relative to the glyph's own bounding-box min, not absolute coords — so all 144 glyphs per chunk merged into one component and only `chunk[0]` survived: a ~33K charset built **452 templates**. Fixed with the `bb.min` offset. (2) `run_ocr` normalized every sample at `SCALE_REF=20` while CJK templates sit at `CJK_SCALE_REF=24` — a systematic ~17 % frame mismatch capping cosines at ≈0.83, so `中` lost to `户`/`肀` at 0.77–0.80. `normalize_glyph` now takes a `scale_ref`; union libraries normalize once per family and each sub-pool scores at its own scale + options. Added Apple SD Gothic Neo / AppleMyungjo / Malgun as a third CJK face group — Hiragino Sans GB (the usual macOS group-1 hit) has **zero Hangul glyphs**. Result: `中文字测试` `こんにちは` `한국어` all read correctly at 0.88–0.96 (was `户文字漬栻` / `こんにぢぱ` / `肙肙肙`). CLI verified: `--lang zh` and `--lang auto` both read 中文字测试 end-to-end. Strengthened `round_trip_cjk_short_string` (it passed while CJK was fully broken — asserted only slot count): now gates `template_count > 5000` and ≥2/3 correct chars. New unit test `grid_render_places_each_glyph_in_its_own_cell`. 2 new tests total.
 
@@ -40,8 +40,9 @@ The training pipeline is end-to-end (CTC loss + full BPTT) but the bundled model
 
 1. ~~**CTC loss**~~ ✅ DONE — see Completed
 2. ~~**Gradient flow**~~ ✅ DONE — full BPTT through CNN + BiLSTM + FC in pure Rust (`src/recognition/backward.rs` + `CrnnTrainer::train_batch_full`); no candle/burn dependency needed
-- **Multi-hour training run** — completed (6 epochs; loss plateaued at ~60.33); full 100-epoch run would take 11–12 h at ~7 min/epoch; lr = 0.005 plateaued; lr = 0.001 recommended for continued training
-- **Re-bundle** — `models/crnn-en.bin` has been updated from `models/crnn-trained.bin` (3.07 MB, 6-epoch checkpoint)
+3. ~~**CTC skip-guard lattice bug**~~ ✅ FIXED (2026-12-02) — the s-2 skip guard in `ctc_loss_and_grad` was inverted (`ext[si] == blank ||` instead of `ext[si] != blank &&`), making every label skippable: loss could go **negative** (mathematically impossible for `-log P`), and the optimal policy under the broken objective was all-blank output — the real reason val_cer never left 100%. **Every pre-2026-12-02 training number (loss plateaus, lr guidance, cliff timing) is void.** Fixed in both forward and backward recursions; 3 regression tests added (all-blank-confident non-negativity, repeated-label blank mandatory, non-negativity fuzz). See MEMORY §21.
+- **Multi-hour training run — IN PROGRESS (2026-12-02)**: first corrected-objective run (`--mode full --lr 0.0005 --epochs 100 --samples 1000 --batch-size 16 --distortion mild --output models/crnn-full-training.bin`). Loss now descends **positively** (45.95 → 19.64 over 2 epochs vs −2.5 collapse under the bug). Bundled model untouched until the run is evaluated against target CER (clean < 5%, distorted < 15%).
+- **Re-bundle** — `models/crnn-en.bin` has been updated from `models/crnn-trained.bin` (3.07 MB, 6-epoch checkpoint). Do NOT re-bundle from pre-fix runs.
 
 ## Next Steps
 

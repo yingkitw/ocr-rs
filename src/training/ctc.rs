@@ -77,9 +77,14 @@ pub fn ctc_loss_and_grad(
             if si > 0 && alpha[(ti - 1) * ext_len + (si - 1)] > f32::NEG_INFINITY {
                 vals.push(alpha[(ti - 1) * ext_len + (si - 1)]);
             }
-            // Move from si - 2 (only valid if L[si] == blank OR L[si] != L[si-2])
+            // Move from si - 2 (skip the intervening blank). Valid only when
+            // ext[si] is a LABEL different from ext[si-2]: blanks between two
+            // distinct labels are optional, but a blank before a repeated
+            // label is mandatory. ext alternates blank/label, so ext[si] ==
+            // ext[si-2] covers both the blank-destination case (skipping a
+            // label — must be forbidden) and repeated labels.
             if si >= 2 && alpha[(ti - 1) * ext_len + (si - 2)] > f32::NEG_INFINITY {
-                let allow_skip = ext[si] == blank || ext[si] != ext[si - 2];
+                let allow_skip = ext[si] != blank && ext[si] != ext[si - 2];
                 if allow_skip {
                     vals.push(alpha[(ti - 1) * ext_len + (si - 2)]);
                 }
@@ -136,9 +141,10 @@ pub fn ctc_loss_and_grad(
                 let lp_move = log_probs[(ti + 1) * num_classes + ext[si + 1]];
                 vals.push(beta[(ti + 1) * ext_len + (si + 1)] + lp_move);
             }
-            // Move from si+2 to si at t+1 (emit L[si+2] at t+1; valid if L[si+2] == blank OR L[si+2] != L[si])
+            // Move from si+2 to si at t+1 (skip): mirror of the forward rule —
+            // allowed only when ext[si+2] is a label different from ext[si].
             if si + 2 < ext_len && beta[(ti + 1) * ext_len + (si + 2)] > f32::NEG_INFINITY {
-                let allow_skip = ext[si + 2] == blank || ext[si + 2] != ext[si];
+                let allow_skip = ext[si + 2] != blank && ext[si + 2] != ext[si];
                 if allow_skip {
                     let lp_skip = log_probs[(ti + 1) * num_classes + ext[si + 2]];
                     vals.push(beta[(ti + 1) * ext_len + (si + 2)] + lp_skip);
@@ -397,5 +403,86 @@ mod tests {
         let logits = vec![1.0, 2.0, 0.5, 0.8, 1.5, 0.3, 1.2, 2.0, 0.5, 0.6, 1.0, 1.8];
         let (loss, _) = ctc_loss_and_grad(&logits, &targets, num_classes, blank);
         assert!(loss > 0.0, "loss should be > 0 for non-perfect prediction, got {loss}");
+    }
+
+    /// Regression (2026-12-02): the s-2 skip guard was inverted
+    /// (`ext[si] == blank || …` instead of `ext[si] != blank && …`), which made
+    /// every label skippable and let all-blank paths "explain" any target —
+    /// loss went NEGATIVE and training collapsed to all-blank output.
+    /// CTC loss is -log P ≥ 0 always; a negative value is impossible.
+    #[test]
+    fn test_ctc_loss_never_negative_on_all_blank_confident() {
+        // Every frame puts ~all mass on blank; the target can never be emitted.
+        // True P(target) = 0 → true loss = +inf; anything ≤ 0 is a lattice bug.
+        let t = 63usize;
+        let num_classes = 96usize;
+        let blank = 95usize;
+        let targets = vec![1, 2, 3, 4, 5];
+        let mut logits = vec![-10.0f32; t * num_classes];
+        for ti in 0..t {
+            logits[ti * num_classes + blank] = 10.0;
+        }
+        let (loss, _) = ctc_loss_and_grad(&logits, &targets, num_classes, blank);
+        assert!(
+            loss.is_infinite() || loss > 20.0,
+            "impossible target must not yield a small/negative loss, got {loss}"
+        );
+    }
+
+    /// Skip guard: a label between two blanks must actually be emitted.
+    /// With only ONE frame favoring `A`, target [A,A] must be far more
+    /// expensive than [A] (the second A needs a second A emission; the
+    /// buggy rule let the model skip straight across it).
+    #[test]
+    fn test_ctc_repeated_label_requires_blank_between() {
+        let t = 4usize;
+        let num_classes = 3usize; // 0 = blank, 1 = A, 2 = B
+        let blank = 0usize;
+        // frames: blank-favored, A-favored, blank-favored, blank-favored
+        let mut logits = vec![-10.0f32; t * num_classes];
+        let at = |ti: usize, cls: usize| ti * num_classes + cls;
+        logits[at(0, 0)] = 10.0;
+        logits[at(1, 1)] = 10.0;
+        logits[at(2, 0)] = 10.0;
+        logits[at(3, 0)] = 10.0;
+        let (loss_a, _) = ctc_loss_and_grad(&logits, &[1], num_classes, blank);
+        let (loss_aa, _) = ctc_loss_and_grad(&logits, &[1, 1], num_classes, blank);
+        // f32 softmax saturates at a 20-nat gap (p = 1.0 exactly), so loss_a
+        // may be exactly 0.0 — the invariant is non-negativity plus ordering.
+        assert!(loss_a >= 0.0 && loss_aa > 0.0);
+        assert!(
+            loss_aa > loss_a + 5.0,
+            "emitting two A's must cost much more than one when only one frame favors A: loss(AA)={loss_aa} vs loss(A)={loss_a}"
+        );
+    }
+
+    /// Fuzz invariant: loss is -log P ≥ 0 whenever finite, over random and
+    /// adversarial logit draws (the check that would have caught the
+    /// inverted skip guard immediately).
+    #[test]
+    fn test_ctc_loss_nonnegative_fuzz() {
+        let t = 20usize;
+        let num_classes = 12usize;
+        let blank = 0usize;
+        let targets = vec![1usize, 2, 1, 3];
+        for seed in 0..300u64 {
+            let mut lcg = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            let mut rng = || {
+                lcg = lcg
+                    .wrapping_mul(6364136223846793005)
+                    .wrapping_add(1442695040888963407);
+                ((lcg >> 33) as usize) % 1000
+            };
+            let mut logits = vec![0.0f32; t * num_classes];
+            for v in logits.iter_mut() {
+                // mix of tame and clamp-extreme logits
+                *v = (rng() as f32 / 1000.0) * 20.0 - 10.0;
+            }
+            let (loss, _) = ctc_loss_and_grad(&logits, &targets, num_classes, blank);
+            assert!(
+                !loss.is_finite() || loss >= 0.0,
+                "seed {seed}: CTC loss must be ≥ 0 (or +inf for impossible alignments), got {loss}"
+            );
+        }
     }
 }
