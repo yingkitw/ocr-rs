@@ -4,7 +4,7 @@
 
 This spec defines concrete, testable milestones. Each phase must compile, pass tests, and demonstrate measurable improvement over the previous phase.
 
-**Current status: All five phases implemented and tested; Phase 3.5 (WebOCR template engine, Latin + CJK union) added 2026-10-18. 562 tests passing, 90 ignored, zero known failures.**
+**Current status: All five phases implemented and tested; Phase 3.5 (WebOCR template engine, Latin + CJK union) added 2026-10-18. 566 tests passing, 90 ignored, zero known failures.**
 
 ---
 
@@ -13,7 +13,7 @@ This spec defines concrete, testable milestones. Each phase must compile, pass t
 **Goal:** End-to-end pipeline that compiles and passes tests.
 
 ### Acceptance Criteria
-- [x] `cargo test` passes with zero unexpected failures (562 tests passing)
+- [x] `cargo test` passes with zero unexpected failures (566 tests passing)
 - [x] `cargo build --release` produces a working binary
 - [x] `ocr extract test-image.png` produces text output
 - [x] All output formats render without panic
@@ -31,7 +31,7 @@ This spec defines concrete, testable milestones. Each phase must compile, pass t
 | `info` | Print engine metadata | — | — |
 | `validate` | Validate a config file | `CONFIG_FILE` | — |
 | `train` | Train a recognition model | — | `-e, --epochs`, `-b, --batch-size`, `-l, --learning-rate`, `--engine`, `-c, --checkpoint-dir`, `--distortion` |
-| `benchmark` | Benchmark per-script accuracy | — | `-s, --samples`, `--distortion` |
+| `benchmark` | Benchmark per-script accuracy; with `--model PATH`, evaluates a trained checkpoint (OCR1 model or OCRB bundle) for the Latin script instead of the random-weight baseline; `--distortion clean|mild|heavy` is applied to the generated lines (previously accepted but ignored) | — | `-s, --samples`, `--distortion`, `--model FILE` |
 | `makebox` | Generate Tesseract `.box` training file | `IMAGE_PATH` | `-o, --output`, `-l, --lang`, `--engine`, `--preprocess` |
 | `qr` | Detect and decode QR codes in an image (requires `--features barcode`); prints `[]` when none found | `IMAGE_PATH` | `-o, --output` |
 | `barcode` | Detect and decode 1D barcodes in an image (requires `--features barcode`); prints `[]` when none found | `IMAGE_PATH` | `-o, --output` |

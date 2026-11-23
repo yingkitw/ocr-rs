@@ -222,6 +222,11 @@ pub enum Commands {
         /// Distortion level: clean, mild, heavy
         #[arg(long, default_value = "clean")]
         distortion: String,
+
+        /// Evaluate a trained checkpoint (raw OCR1 model or OCRB bundle)
+        /// instead of the random-weight baseline
+        #[arg(long, value_name = "FILE")]
+        model: Option<PathBuf>,
     },
 
     /// Generate a Tesseract-style .box file from an image (training makebox)

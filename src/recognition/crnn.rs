@@ -1133,6 +1133,16 @@ impl ScriptModelRegistry {
     pub fn model_for(&self, script: crate::lang::unicode::Script) -> Option<&CrnnModel> {
         self.models.get(&script)
     }
+
+    /// Replace the model registered for `script` (used by
+    /// `ocr benchmark --model` to evaluate a trained checkpoint).
+    pub fn set_model(
+        &mut self,
+        script: crate::lang::unicode::Script,
+        model: CrnnModel,
+    ) {
+        self.models.insert(script, model);
+    }
 }
 
 #[cfg(test)]

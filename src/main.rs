@@ -113,8 +113,12 @@ async fn main() -> Result<()> {
             handle_train(epochs, batch_size, learning_rate, engine, checkpoint_dir, distortion)
                 .await?;
         }
-        Commands::Benchmark { samples, distortion } => {
-            handle_benchmark(samples, distortion).await?;
+        Commands::Benchmark {
+            samples,
+            distortion,
+            model,
+        } => {
+            handle_benchmark(samples, distortion, model).await?;
         }
         Commands::Makebox {
             image_path,

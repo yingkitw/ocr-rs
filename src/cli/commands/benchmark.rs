@@ -1,21 +1,49 @@
-use anyhow::Result;
+use anyhow::{anyhow, Result};
+use std::path::{Path, PathBuf};
 
 use ocr::lang::unicode::Script;
 use ocr::recognition::crnn::ScriptModelRegistry;
+use ocr::synthetic::distortion::DistortionConfig;
 use ocr::synthetic::multi_script::ScriptLineGenerator;
 use ocr::training::crnn_trainer::{levenshtein_distance, word_error_distance};
 
-/// Evaluate CRNN accuracy per script on synthetic test data
+/// Evaluate CRNN accuracy per script on synthetic test data.
+///
+/// By default this scores the random-weight baseline. `--model PATH` swaps in
+/// a trained checkpoint (raw `OCR1` model or `OCRB` bundle — same loader as
+/// `ocr extract --model`) for the Latin script, the only vocabulary the
+/// current training pipeline covers.
 pub async fn handle_benchmark(
     samples_per_script: usize,
     distortion: String,
+    model_path: Option<PathBuf>,
 ) -> Result<()> {
     println!("Running per-script accuracy benchmark...");
     println!("  Samples per script: {}", samples_per_script);
     println!("  Distortion level: {}", distortion);
     println!();
 
-    let registry = ScriptModelRegistry::new();
+    let mut registry = ScriptModelRegistry::new();
+    let mut evaluated_model = false;
+    if let Some(ref path) = model_path {
+        match ocr::recognition::loader::load_language_data_from_any_path(Path::new(path)) {
+            Ok((model, _dict)) => {
+                registry.set_model(Script::Latin, model);
+                evaluated_model = true;
+                println!("  Evaluated model: {}", path.display());
+            }
+            Err(e) => {
+                return Err(anyhow!("failed to load --model {}: {}", path.display(), e));
+            }
+        }
+        println!();
+    }
+    let distortion_cfg = match distortion.as_str() {
+        "clean" => DistortionConfig::none(),
+        "mild" => DistortionConfig::mild(),
+        "heavy" => DistortionConfig::heavy(),
+        _ => DistortionConfig::mild(),
+    };
     let scripts = [
         Script::Latin,
         Script::CJK,
@@ -53,7 +81,14 @@ pub async fn handle_benchmark(
 
         for _ in 0..samples_per_script {
             let text = line_gen.random_text(15);
-            let sample = line_gen.generate(&text);
+            let mut sample = line_gen.generate(&text);
+            // apply the requested distortion to the generated line (the same
+            // augmentation the training pipeline uses), so clean/mild/heavy
+            // actually measure what the names claim
+            ocr::synthetic::distortion::augment_batch(
+                std::slice::from_mut(&mut sample),
+                &distortion_cfg,
+            );
 
             let pred = model.recognize_from_sample(&sample);
 
@@ -94,8 +129,14 @@ pub async fn handle_benchmark(
     );
 
     println!();
-    println!("Note: These are untrained (random-weight) baseline scores.");
-    println!("      Run `ocr train --engine lstm --epochs 50` to improve accuracy.");
+    if evaluated_model {
+        println!("Note: Latin scores reflect the evaluated checkpoint; other");
+        println!("      scripts are untrained (random-weight) baselines.");
+    } else {
+        println!("Note: These are untrained (random-weight) baseline scores.");
+        println!("      Run `ocr train --engine lstm --epochs 50` to improve accuracy, or");
+        println!("      evaluate a checkpoint with `ocr benchmark --model PATH`.");
+    }
 
     Ok(())
 }

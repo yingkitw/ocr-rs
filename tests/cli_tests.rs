@@ -680,3 +680,32 @@ fn test_cli_model_flag_rejects_missing_file() {
         .failure()
         .stderr(predicates::str::contains("model file not found"));
 }
+
+#[test]
+fn test_cli_benchmark_evaluates_trained_checkpoint() {
+    // `ocr benchmark --model PATH` must load the checkpoint (no silent
+    // fallback to random weights) and report Latin numbers for it.
+    let mut cmd = Command::cargo_bin("ocr").unwrap();
+    cmd.args([
+        "benchmark",
+        "--samples",
+        "2",
+        "--model",
+        "models/crnn-en.bin",
+    ]);
+    cmd.assert()
+        .success()
+        .stdout(predicates::str::contains("Evaluated model"))
+        .stdout(predicates::str::contains(
+            "Latin scores reflect the evaluated checkpoint",
+        ));
+}
+
+#[test]
+fn test_cli_benchmark_rejects_missing_checkpoint() {
+    let mut cmd = Command::cargo_bin("ocr").unwrap();
+    cmd.args(["benchmark", "--samples", "1", "--model", "/nonexistent/ocr/model.bin"]);
+    cmd.assert()
+        .failure()
+        .stderr(predicates::str::contains("failed to load --model"));
+}
