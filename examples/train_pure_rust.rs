@@ -173,13 +173,30 @@ fn save_model(model: &ocr::recognition::crnn::CrnnModel, _vocab: &Vocabulary, ou
     if let Some(parent) = std::path::Path::new(output).parent() {
         std::fs::create_dir_all(parent).ok();
     }
-    // Write to a sibling temp file and rename — atomic-ish, and avoids
-    // PermissionDenied from file-sync daemons holding the target open
-    // (macOS Desktop/iCloud sync hit exactly that mid-run on 2026-12-02).
+    // Write to a sibling temp file and rename — atomic-ish. macOS Desktop /
+    // iCloud file-sync daemons intermittently hold files in synced folders
+    // (EPERM on write/rename hit this run twice on 2026-12-02), so: retry the
+    // rename with backoff, then fall back to a `.nosync`-suffixed filename
+    // (Apple documents that such names are excluded from sync).
     let tmp = format!("{output}.tmp");
     std::fs::write(&tmp, &bytes).expect("write model tmp");
-    std::fs::rename(&tmp, output).expect("rename model");
-    println!("  -> saved {} ({} bytes)", output, bytes.len());
+    for attempt in 0..3u32 {
+        match std::fs::rename(&tmp, output) {
+            Ok(()) => {
+                println!("  -> saved {} ({} bytes)", output, bytes.len());
+                return;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
+                let backoff = std::time::Duration::from_millis(500 * 2u64.pow(attempt));
+                eprintln!("  retry {attempt}: {} ({}); backing off", e, backoff.as_millis());
+                std::thread::sleep(backoff);
+            }
+            Err(e) => panic!("rename model: {e}"),
+        }
+    }
+    let nosync = format!("{output}.nosync");
+    std::fs::rename(&tmp, &nosync).unwrap_or_else(|e| panic!("rename model to {nosync}: {e}"));
+    println!("  -> saved {} ({} bytes) — sync-free fallback after repeated PermissionDenied", nosync, bytes.len());
     let _ = Array1::<f32>::zeros(0); // unused, just to keep ndarray dep used
 }
 
