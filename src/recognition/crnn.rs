@@ -11,6 +11,7 @@
 //! Output: Linear projection to vocab + blank, then CTC decode
 
 use crate::compute::ComputeBackend;
+use crate::recognition::backward::channel_stats;
 use crate::core::image::OcrImage;
 use crate::utils::quantization::{quantize_array2, QuantizedTensor};
 use crate::utils::Result;
@@ -224,6 +225,29 @@ pub struct CnnFeatureExtractor {
     backend: Option<Box<dyn ComputeBackend>>,
 }
 
+impl Clone for CnnFeatureExtractor {
+    /// Clone the layer weights; the optional GPU backend is not cloned (a
+    /// clone falls back to the CPU path, which computes identical results).
+    fn clone(&self) -> Self {
+        Self {
+            config: self.config.clone(),
+            conv1_weights: self.conv1_weights.clone(),
+            conv2_weights: self.conv2_weights.clone(),
+            conv3_weights: self.conv3_weights.clone(),
+            conv4_weights: self.conv4_weights.clone(),
+            conv5_weights: self.conv5_weights.clone(),
+            conv1_bias: self.conv1_bias.clone(),
+            conv2_bias: self.conv2_bias.clone(),
+            conv3_bias: self.conv3_bias.clone(),
+            conv4_bias: self.conv4_bias.clone(),
+            conv5_bias: self.conv5_bias.clone(),
+            bn_scales: self.bn_scales.clone(),
+            bn_shifts: self.bn_shifts.clone(),
+            backend: None,
+        }
+    }
+}
+
 impl CnnFeatureExtractor {
     pub fn new(config: &CrnnConfig) -> Self {
         let c = &config.cnn_channels;
@@ -401,10 +425,17 @@ impl CnnFeatureExtractor {
                                 }
                             }
                         }
-                        // Batch norm + ReLU
-                        let normalized = sum * bn_scale_slice[oc] + bn_shift_slice[oc];
-                        channel[oh * out_w + ow] = normalized.max(0.0);
+                        channel[oh * out_w + ow] = sum;
                     }
+                }
+                // True batch normalization: per-channel statistics over H×W,
+                // then the learned affine + ReLU. Without the normalization
+                // step the network's activation gain grows without bound
+                // during training (see MEMORY §23).
+                let (mean, inv_std) = channel_stats(&channel);
+                for v in channel.iter_mut() {
+                    let z = (*v - mean) * inv_std;
+                    *v = (z * bn_scale_slice[oc] + bn_shift_slice[oc]).max(0.0);
                 }
                 channel
             })
@@ -467,11 +498,16 @@ impl CnnFeatureExtractor {
 
         let mut output = Array3::zeros((out_c, in_h, in_w));
         for oc in 0..out_c {
+            // True batch normalization over H×W, then learned affine + ReLU
+            // (must match the CPU path in `conv_block`).
+            let channel: Vec<f32> = (0..in_h * in_w)
+                .map(|v| output_vec[oc * in_h * in_w + v])
+                .collect();
+            let (mean, inv_std) = channel_stats(&channel);
             for oh in 0..in_h {
                 for ow in 0..in_w {
-                    let val = output_vec[(oc * in_h + oh) * in_w + ow];
-                    let bn = val * bn_scale[oc] + bn_shift[oc];
-                    output[[oc, oh, ow]] = bn.max(0.0);
+                    let z = (output_vec[(oc * in_h + oh) * in_w + ow] - mean) * inv_std;
+                    output[[oc, oh, ow]] = (z * bn_scale[oc] + bn_shift[oc]).max(0.0);
                 }
             }
         }
@@ -594,6 +630,7 @@ fn maxpool2d_width_only(input: &Array3<f32>, pool: usize) -> Array3<f32> {
 // ---------------------------------------------------------------------------
 
 /// Bidirectional LSTM layer
+#[derive(Clone)]
 pub struct BiLstmLayer {
     pub input_size: usize,
     pub hidden_size: usize,
@@ -730,6 +767,7 @@ impl BiLstmLayer {
 // ---------------------------------------------------------------------------
 
 /// Full CRNN model: CNN -> BiLSTM -> Linear -> CTC
+#[derive(Clone)]
 pub struct CrnnModel {
     pub config: CrnnConfig,
     pub vocab: Vocabulary,
