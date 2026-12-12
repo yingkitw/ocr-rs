@@ -61,6 +61,9 @@ tempfile = "3.8"
 assert_cmd = "2.0"
 predicates = "3.0"
 insta = "1.0"
+# Property-based testing (lightweight formal methods): randomized inputs,
+# invariant checking, automatic shrinking on failure.
+proptest = "1.5"
 
 [features]
 default = ["simd"]
@@ -76,6 +79,11 @@ opencv = []
 onnx = ["dep:onnx-rs"]
 # QR code detection over raw grayscale pixels (pure Rust, no extra image deps)
 barcode = ["dep:rqrr", "dep:rxing"]
+
+# Note: `cfg(kani)` gates the Kani model-checking proof harnesses in
+# src/kani_proofs.rs; declaring it here silences unexpected_cfgs warnings.
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }
 
 [profile.release]
 opt-level = 3

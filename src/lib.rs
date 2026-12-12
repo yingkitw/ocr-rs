@@ -16,5 +16,10 @@ pub mod training;
 pub mod utils;
 pub mod webocr;
 
+/// Kani model-checking proof harnesses (`cargo kani`); compiled only under `cfg(kani)`.
+#[cfg(kani)]
+mod kani_proofs;
+
+
 pub use api::*;
 pub use utils::{OcrError, Result};
