@@ -132,24 +132,24 @@ evidence; ours needs no separate `osd.traineddata`.
 | PSM 0–13 | all 14 | all 14 (this change) | ✅ |
 | OSD | per-blob classifier votes | projection scores + script detect | ✅ (different evidence) |
 | Script/language | 163 trained langs | 8 scripts, 27 dictionaries, 30 language codes, per-script CRNN registry | ⚠️ coverage, not architecture |
-| Whitelist/blacklist | whitelist/blacklist/unblacklist | whitelist (this change: CLI flag) | ⚠️ blacklist TODO |
+| Whitelist/blacklist | whitelist/blacklist/unblacklist | whitelist + blacklist + `--user-words`/`--user-patterns` files (2026-11-05) | ✅ |
 | Output formats | txt hocr alto page tsv pdf box lstmbox wordstrbox unlv | text json hocr tsv csv alto box markdown structured-json rag page pdf | ✅ exceeds |
 | Searchable PDF | CIDFont + ToUnicode CMap (full Unicode) | Helvetica WinAnsi (CJK skipped) | ⚠️ CJK text layer TODO |
 | Training | lstmtraining (CTC) + legacy tools | pure-Rust CTC + full BPTT + Adam | ✅ |
-| Multi-lang per page | per-word fallback across `-l a+b` | `--lang auto` post-detection | ⚠️ fallback TODO |
+| Multi-lang per page | per-word fallback across `-l a+b` | `--lang a+b` dictionary-level fallback (primary + secondary dictionaries) + `--lang auto` post-detection | ✅ (dictionary-level; per-word re-recognition retry still open) |
 | Table detection | TableFinder (5.x) | `TableDetector` + span inference | ✅ |
 | Form/KIE | none | checkbox/KV/underline fields | ✅ exceeds |
-| Barcode/QR | none | none | = |
+| Barcode/QR | none | QR (`rqrr`) + 1D barcodes EAN/UPC/Code-39/93/128/Codabar/ITF (`rxing`), feature `barcode` | ✅ exceeds |
 | Batch/API/server | ProcessPages, C API | async facade, REST (`web-api`), batch+progress | ✅ exceeds |
 
 ## 5. Prioritized roadmap (remaining gaps)
 
 1. ~~**In-beam dictionary constraints**~~ — **DONE 2026-10-14**: `CtcDecoder::beam_search_nbest_with_dictionary` prices each frame `(certainty − 0.085) × 2.25` unless it extends the current word along a dictionary prefix/word (then ×1); per-path scoring (Tesseract `RecodeNode` style, not prefix-probability aggregates — see MEMORY.md §3 for why the aggregate mathematically cannot carry per-frame pricing); `Dictionary::word_prefix_set()` for O(1) prefix queries. Active whenever a dictionary is supplied (`--dict-correct`).
-2. **CJK searchable PDF** — replace WinAnsi Helvetica text layer with an identity-H CIDFont + ToUnicode CMap (see `api/pdfrenderer.cpp` design comment) so Chinese/Japanese text becomes selectable.
-3. **Blacklist + `user-words`/`user-patterns` files** — extend the whitelist mechanism; feed `DictLmRescorer` from user word lists.
-4. **Per-word multi-language fallback** — `classify_word_and_language`-style retry: recognize word with primary model, retry with secondary when `WordsAcceptable` fails.
+2. ~~**CJK searchable PDF**~~ — **DONE 2026-11-05**: non-WinAnsi words draw through a `/F2` Type0/Identity-H font with a `/ToUnicode` CMap covering the full Unicode range (BMP via code-point CIDs, astral via private-range CIDs). All-Latin pages emit zero extra objects. See TODO.md.
+3. ~~**Blacklist + `user-words`/`user-patterns` files**~~ — **DONE 2026-11-05**: `--blacklist` mirrors `--whitelist`; `--user-words FILE` merges into `Dictionary`; `--user-patterns FILE` compiles `UserPatterns` (`\c`/`\C`/`\d`/`\p`/`\a`/`\*`). See TODO.md.
+4. **Per-word multi-language fallback** — `classify_word_and_language`-style retry: recognize word with primary model, retry with secondary when `WordsAcceptable` fails. (Dictionary-level `--lang a+b` fallback shipped 2026-11-21; the per-word *re-recognition* retry remains open.)
 5. ~~**Sauvola binarization option**~~ — **DONE 2026-11-05**: `--threshold-method` (`BinarizationMethod`, mirroring Tesseract's `thresholding_method` numbering 0/1/2 + Niblack=3) selects the algorithm used by the layout text/image/table region detectors and the font-size DPI estimator. The algorithms already existed in `image/thresholder.rs`; the work was the config/CLI switch (`thresholding_method=2` parity: window = 0.33 × DPI, k = 0.34). The CRNN path itself stays grayscale, matching Tesseract where thresholding feeds `textord`, not the LSTM.
-6. **Language-data scale** — per-language trained CRNN bundles + a `traineddata`-style multi-component model archive (see §DAWG/format notes).
+6. **Language-data scale** — per-language *trained* CRNN bundles still await the blocked training run. **Partially done 2026-12-01**: the `OCRB` multi-component archive (`src/recognition/archive.rs`, Tesseract `traineddata`-style offset-table container) accepts model + dictionary components and is wired into `--model`; `examples/pack_bundle.rs` packs/lists bundles. Remaining: train and ship the per-language weights themselves.
 
 ## 6. Where the study came from
 

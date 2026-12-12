@@ -33,13 +33,14 @@ The `clap`-derived binary surface. `src/cli/mod.rs` declares the `Commands` enum
 
 | Module | Purpose |
 |--------|---------|
-| `mod.rs` | `Cli` + `Commands` — the clap derive for all 11 subcommands (`extract`, `batch`, `layout`, `list-languages`, `check`, `info`, `validate`, `train`, `benchmark`, `makebox`, `serve`) |
+| `mod.rs` | `Cli` + `Commands` — the clap derive for all 13 subcommands (`extract`, `batch`, `layout`, `list-languages`, `check`, `info`, `validate`, `train`, `benchmark`, `makebox`, `qr`, `barcode`, `serve`; `qr`/`barcode` need `--features barcode`, `serve` needs `--features web-api`) |
 | `commands/extract.rs` | `handle_extract` — single-image recognition, multi-page TIFF joining (`--- Page N ---`), stdin input |
 | `commands/batch.rs` | `handle_batch` — concurrent directory processing (`tokio::spawn` + `Semaphore`), `[n/total] % ETA` progress |
 | `commands/layout.rs` | `handle_layout` — layout-only analysis to JSON (decodes to `Luma8` first: `analyze_layout` takes raw grayscale pixels) |
 | `commands/train.rs` / `benchmark.rs` | `handle_train` / `handle_benchmark` — training and per-script CER/WER evaluation |
 | `commands/check.rs` | `handle_check` — system-requirements + capability report |
 | `commands/info.rs` / `validate.rs` / `list_languages.rs` / `makebox.rs` | Metadata, config validation, language listing, `.box` export |
+| `commands/qr.rs` / `barcode.rs` | QR / 1D barcode report commands (feature `barcode`) |
 | `commands/helpers.rs` | `build_config` (CLI flags → `OcrConfig`), `parse_engine`, `format_result` (single dispatch through `parse_output_format` + `format_output`), output writers |
 
 ### API Layer (`src/api/`)
@@ -65,6 +66,7 @@ Shared data structures and the central engine:
 | `config.rs` | `OcrConfig` — top-level config with sub-configs for recognition, image processing, layout, language, performance |
 | `engine.rs` | `OcrEngine` — state machine: init → load image → preprocess → segment → recognize → post-process |
 | `geometry.rs` | `TBox`, `Polygon`, `Point2D` — layout geometry types |
+| `image.rs` | `OcrImage` — decoded page pixels + format/DPI metadata |
 | `layout.rs` | `LayoutResult`, `Block`, `TextRegion`, `Table`, `ReadingOrder` — layout analysis outputs |
 | `output.rs` | Formatters: text, JSON, hOCR, TSV, CSV (RFC 4180 per-word rows), ALTO XML, box, Markdown, structured JSON, RAG chunks (`rag_chunks` + `format_rag_json`: one chunk per element with heading-path `section` context), PAGE XML |
 | `pdf.rs` | Searchable PDF writer (feature `pdf`): zero-dependency — embeds image as JPEG XObject + invisible text layer (rendering mode 3) at word bounding boxes; built-in Helvetica + WinAnsiEncoding; multi-page support |
@@ -105,6 +107,7 @@ All preprocessing is deterministic and differentiable-friendly:
 - `dewarp.rs` — `PerspectiveDewarp` (content-corner quad → rectangle) + `CurveRectifier` (quadratic baseline flatten)
 - `super_resolution.rs` — `TextSuperResolution` Lanczos upscale for tiny / low-DPI text (noise-aware)
 - `font_analysis.rs` — glyph-level font metrics used by preprocessing and synthetic generation
+- `color.rs` — per-word text/background color sampling (minority ink cluster at the word's own Otsu threshold → sRGB medians; feeds `WordResult` colors + hOCR `style`)
 - `Quality` — blur detection, contrast score, resolution check
 
 ### Layout Analysis (`src/layout/`)
@@ -120,6 +123,7 @@ Inspired by Tesseract's layout analyzer but written in pure Rust:
 - `detection_cnn.rs` — Lightweight 3-layer CNN for text region heatmaps (conv1→conv2→conv3, sigmoid output)
 - `detector.rs` — `TextDetector` trait (`CclDetector`, `CnnDetector`, `OrientedCclDetector`), `TableDetector` with span inference
 - `form_extractor.rs` — Form field detection: checkboxes, key-value pairs, underline fields
+- `text_line_features.rs` — Tesseract-style line metrics: baseline polynomial, x-height, ascender/descender, cap height, line height
 
 ### Recognition (`src/recognition/`)
 
@@ -146,7 +150,7 @@ Supporting modules:
 1. **Two engines** selectable via `--engine {pattern,lstm,template}`. CRNN is the ML default; WebOCR template engine is the no-ML alternative (Latin + CJK union charsets).
 2. Training: pure-Rust CTC loss + full BPTT in `CrnnTrainer`; bundled weights are not yet fully trained (see `TODO.md`)
 3. ONNX weight *import* is implemented behind the `onnx` feature (`OnnxLoader`); an ONNX *inference* backend remains in the backlog
-4. WebOCR template engine: 55 unit tests + 7 round-trip integration tests; CJK union charset and script auto-detection are implemented
+4. WebOCR template engine: 57 unit tests + 9 round-trip integration tests; CJK union charset and script auto-detection are implemented
 
 ### Language Support (`src/lang/`)
 

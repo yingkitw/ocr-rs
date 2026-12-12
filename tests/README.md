@@ -60,6 +60,15 @@ Binarization-method tests (Tesseract `thresholding_method` parity): the `Binariz
 ### `psm_osd_tests.rs`
 Integration tests for Tesseract `--psm` parity and orientation/script detection (OSD): all 14 page-segmentation modes, OSD metadata, and the `--whitelist` filter.
 
+### `qr_test.rs`
+QR detection tests (feature `barcode`): a self-contained minimal QR v1-L encoder fixture (GF(256) RS, BCH format info, zigzag placement) round-trips through `rqrr` in both directions, plus multi-symbol reading order, empty scans, and CLI smoke. Run with `cargo test --features barcode --test qr_test`.
+
+### `barcode1d_test.rs`
+1D barcode detection tests (feature `barcode`): a self-contained EAN-13 encoder fixture (one payload per first digit so every parity row is exercised) round-trips through `rxing`, plus symbology coverage, scan-line bbox shape, and CLI smoke for `ocr barcode` / `ocr extract --barcode`. Run with `cargo test --features barcode --test barcode1d_test`.
+
+### `property_tests.rs`
+Property-based tests (`proptest`) asserting invariants rather than examples: union-find vs. a naive oracle, 4-connected CCL vs. flood fill, Otsu threshold properties (determinism, two-valued exactness, single-valued degenerate), geometry laws (IoU symmetry/bounds, clamp, lerp, TBox invariants), and CTC greedy/beam structural properties vs. an independent oracle. Failing cases are persisted to `property_tests.proptest-regressions` — keep that file committed.
+
 ### `webocr_round_trip.rs`
 Round-trip tests for the WebOCR template engine (`--engine template`): system-font renders → template OCR → Levenshtein accuracy gate, plus script auto-detection dispatch (Latin vs CJK). Assertions collect `line.text` (the space-aware channel) — the `chars` vector carries glyphs only and drops word gaps by design.
 

@@ -2,7 +2,7 @@
 
 ## Completed
 
-All five phases of the OCR roadmap are implemented and tested (568 tests passing, 90 more ignored behind `--ignored`).
+All five phases of the OCR roadmap are implemented and tested (582 tests passing, 90 more ignored behind `--ignored`).
 
 - **CJK recognition actually works now** (2026-11-21): two stacked bugs made the CJK union library emit garbage despite a "passing" test. (1) `RustTypeRenderer::render_grid` wrote `glyph.draw` output at canvas (0,0) — rusttype `draw` yields offsets relative to the glyph's own bounding-box min, not absolute coords — so all 144 glyphs per chunk merged into one component and only `chunk[0]` survived: a ~33K charset built **452 templates**. Fixed with the `bb.min` offset. (2) `run_ocr` normalized every sample at `SCALE_REF=20` while CJK templates sit at `CJK_SCALE_REF=24` — a systematic ~17 % frame mismatch capping cosines at ≈0.83, so `中` lost to `户`/`肀` at 0.77–0.80. `normalize_glyph` now takes a `scale_ref`; union libraries normalize once per family and each sub-pool scores at its own scale + options. Added Apple SD Gothic Neo / AppleMyungjo / Malgun as a third CJK face group — Hiragino Sans GB (the usual macOS group-1 hit) has **zero Hangul glyphs**. Result: `中文字测试` `こんにちは` `한국어` all read correctly at 0.88–0.96 (was `户文字漬栻` / `こんにぢぱ` / `肙肙肙`). CLI verified: `--lang zh` and `--lang auto` both read 中文字测试 end-to-end. Strengthened `round_trip_cjk_short_string` (it passed while CJK was fully broken — asserted only slot count): now gates `template_count > 5000` and ≥2/3 correct chars. New unit test `grid_render_places_each_glyph_in_its_own_cell`. 2 new tests total.
 
